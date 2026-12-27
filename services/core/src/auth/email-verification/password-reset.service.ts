@@ -81,7 +81,7 @@ export class PasswordResetService implements OnModuleDestroy {
 
     if (issued) {
       try {
-        const link = new URL(process.env.PASSWORD_RESET_URL ?? 'http://localhost:3001/reset-password');
+        const link = new URL(process.env.PASSWORD_RESET_URL?.trim() || 'http://localhost:3001/reset-password');
         link.searchParams.set('token', token);
         const client = this.notifications.getService<PasswordResetEmailClient>('VerificationEmailService');
         const result = await firstValueFrom(

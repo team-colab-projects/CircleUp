@@ -47,6 +47,31 @@ jobs:
       - name: Run protobuf lint
         run: pnpm proto:lint
 
+  database-validation:
+    name: Database Schema Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: ${{ env.PNPM_VERSION }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Validate Prisma schemas
+        run: pnpm db:validate
+
   typecheck:
     name: TypeScript Typecheck
     runs-on: ubuntu-latest

@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file media/v1/media.proto.
  */
 export const file_media_v1_media: GenFile = /*@__PURE__*/
-  fileDesc("ChRtZWRpYS92MS9tZWRpYS5wcm90bxIIbWVkaWEudjEihwEKE0NyZWF0ZVVwbG9hZFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSEAoIZmlsZW5hbWUYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoAxIUCgxjb250ZW50X3R5cGUYBCABKAkSFQoIYWxidW1faWQYBSABKAlIAIgBAUILCglfYWxidW1faWQiPQoUQ3JlYXRlVXBsb2FkUmVzcG9uc2USEQoJdXBsb2FkX2lkGAEgASgJEhIKCnVwbG9hZF91cmwYAiABKAkiKgoVQ29tcGxldGVVcGxvYWRSZXF1ZXN0EhEKCXVwbG9hZF9pZBgBIAEoCSIqChZDb21wbGV0ZVVwbG9hZFJlc3BvbnNlEhAKCGFzc2V0X2lkGAEgASgJIjQKEkNyZWF0ZUFsYnVtUmVxdWVzdBIQCghncm91cF9pZBgBIAEoCRIMCgRuYW1lGAIgASgJIicKE0NyZWF0ZUFsYnVtUmVzcG9uc2USEAoIYWxidW1faWQYASABKAkiNQoPU2V0Q292ZXJSZXF1ZXN0EhAKCGFsYnVtX2lkGAEgASgJEhAKCGFzc2V0X2lkGAIgASgJIiQKEFNldENvdmVyUmVzcG9uc2USEAoIYWxidW1faWQYASABKAkiJgoSRGVsZXRlUGhvdG9SZXF1ZXN0EhAKCGFzc2V0X2lkGAEgASgJIicKE0RlbGV0ZVBob3RvUmVzcG9uc2USEAoIYXNzZXRfaWQYASABKAkiWQoRTGlzdFBob3Rvc1JlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSFQoIYWxidW1faWQYAiABKAlIAIgBARIOCgZjdXJzb3IYAyABKAlCCwoJX2FsYnVtX2lkIl0KBVBob3RvEhAKCGFzc2V0X2lkGAEgASgJEgsKA3VybBgCIAEoCRIRCgl0aHVtYm5haWwYAyABKAkSEAoIYWxidW1faWQYBCABKAkSEAoIaXNfY292ZXIYBSABKAgiRQoSTGlzdFBob3Rvc1Jlc3BvbnNlEh8KBnBob3RvcxgBIAMoCzIPLm1lZGlhLnYxLlBob3RvEg4KBmN1cnNvchgCIAEoCTLWAwoMTWVkaWFTZXJ2aWNlEkoKC0NyZWF0ZUFsYnVtEhwubWVkaWEudjEuQ3JlYXRlQWxidW1SZXF1ZXN0Gh0ubWVkaWEudjEuQ3JlYXRlQWxidW1SZXNwb25zZRJBCghTZXRDb3ZlchIZLm1lZGlhLnYxLlNldENvdmVyUmVxdWVzdBoaLm1lZGlhLnYxLlNldENvdmVyUmVzcG9uc2USSgoLRGVsZXRlUGhvdG8SHC5tZWRpYS52MS5EZWxldGVQaG90b1JlcXVlc3QaHS5tZWRpYS52MS5EZWxldGVQaG90b1Jlc3BvbnNlEkcKCkxpc3RQaG90b3MSGy5tZWRpYS52MS5MaXN0UGhvdG9zUmVxdWVzdBocLm1lZGlhLnYxLkxpc3RQaG90b3NSZXNwb25zZRJNCgxDcmVhdGVVcGxvYWQSHS5tZWRpYS52MS5DcmVhdGVVcGxvYWRSZXF1ZXN0Gh4ubWVkaWEudjEuQ3JlYXRlVXBsb2FkUmVzcG9uc2USUwoOQ29tcGxldGVVcGxvYWQSHy5tZWRpYS52MS5Db21wbGV0ZVVwbG9hZFJlcXVlc3QaIC5tZWRpYS52MS5Db21wbGV0ZVVwbG9hZFJlc3BvbnNlYgZwcm90bzM");
+  fileDesc("ChRtZWRpYS92MS9tZWRpYS5wcm90bxIIbWVkaWEudjEiqQEKE0NyZWF0ZVVwbG9hZFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSEAoIZmlsZW5hbWUYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoAxIUCgxjb250ZW50X3R5cGUYBCABKAkSFQoIYWxidW1faWQYBSABKAlIAIgBARIUCgdwZWVyX2lkGAYgASgJSAGIAQFCCwoJX2FsYnVtX2lkQgoKCF9wZWVyX2lkIj0KFENyZWF0ZVVwbG9hZFJlc3BvbnNlEhEKCXVwbG9hZF9pZBgBIAEoCRISCgp1cGxvYWRfdXJsGAIgASgJIioKFUNvbXBsZXRlVXBsb2FkUmVxdWVzdBIRCgl1cGxvYWRfaWQYASABKAkiKgoWQ29tcGxldGVVcGxvYWRSZXNwb25zZRIQCghhc3NldF9pZBgBIAEoCSI0ChJDcmVhdGVBbGJ1bVJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSDAoEbmFtZRgCIAEoCSInChNDcmVhdGVBbGJ1bVJlc3BvbnNlEhAKCGFsYnVtX2lkGAEgASgJIjUKEUxpc3RBbGJ1bXNSZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEg4KBmN1cnNvchgCIAEoCSI8CgVBbGJ1bRIQCghhbGJ1bV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC3Bob3RvX2NvdW50GAMgASgNIkUKEkxpc3RBbGJ1bXNSZXNwb25zZRIfCgZhbGJ1bXMYASADKAsyDy5tZWRpYS52MS5BbGJ1bRIOCgZjdXJzb3IYAiABKAkiNQoPU2V0Q292ZXJSZXF1ZXN0EhAKCGFsYnVtX2lkGAEgASgJEhAKCGFzc2V0X2lkGAIgASgJIiQKEFNldENvdmVyUmVzcG9uc2USEAoIYWxidW1faWQYASABKAkiJgoSRGVsZXRlUGhvdG9SZXF1ZXN0EhAKCGFzc2V0X2lkGAEgASgJIicKE0RlbGV0ZVBob3RvUmVzcG9uc2USEAoIYXNzZXRfaWQYASABKAkiWQoRTGlzdFBob3Rvc1JlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSFQoIYWxidW1faWQYAiABKAlIAIgBARIOCgZjdXJzb3IYAyABKAlCCwoJX2FsYnVtX2lkIocBCgVQaG90bxIQCghhc3NldF9pZBgBIAEoCRILCgN1cmwYAiABKAkSEQoJdGh1bWJuYWlsGAMgASgJEhAKCGFsYnVtX2lkGAQgASgJEhAKCGlzX2NvdmVyGAUgASgIEhQKDGNvbnRlbnRfdHlwZRgGIAEoCRISCgpjYW5fZGVsZXRlGAcgASgIIkUKEkxpc3RQaG90b3NSZXNwb25zZRIfCgZwaG90b3MYASADKAsyDy5tZWRpYS52MS5QaG90bxIOCgZjdXJzb3IYAiABKAkiOgoVR2V0RGlyZWN0UGhvdG9SZXF1ZXN0Eg8KB3BlZXJfaWQYASABKAkSEAoIYXNzZXRfaWQYAiABKAkiOAoWR2V0RGlyZWN0UGhvdG9SZXNwb25zZRIeCgVwaG90bxgBIAEoCzIPLm1lZGlhLnYxLlBob3RvIjoKFEdldEdyb3VwUGhvdG9SZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEhAKCGFzc2V0X2lkGAIgASgJIjcKFUdldEdyb3VwUGhvdG9SZXNwb25zZRIeCgVwaG90bxgBIAEoCzIPLm1lZGlhLnYxLlBob3RvMsYFCgxNZWRpYVNlcnZpY2USSgoLQ3JlYXRlQWxidW0SHC5tZWRpYS52MS5DcmVhdGVBbGJ1bVJlcXVlc3QaHS5tZWRpYS52MS5DcmVhdGVBbGJ1bVJlc3BvbnNlEkcKCkxpc3RBbGJ1bXMSGy5tZWRpYS52MS5MaXN0QWxidW1zUmVxdWVzdBocLm1lZGlhLnYxLkxpc3RBbGJ1bXNSZXNwb25zZRJBCghTZXRDb3ZlchIZLm1lZGlhLnYxLlNldENvdmVyUmVxdWVzdBoaLm1lZGlhLnYxLlNldENvdmVyUmVzcG9uc2USSgoLRGVsZXRlUGhvdG8SHC5tZWRpYS52MS5EZWxldGVQaG90b1JlcXVlc3QaHS5tZWRpYS52MS5EZWxldGVQaG90b1Jlc3BvbnNlEkcKCkxpc3RQaG90b3MSGy5tZWRpYS52MS5MaXN0UGhvdG9zUmVxdWVzdBocLm1lZGlhLnYxLkxpc3RQaG90b3NSZXNwb25zZRJNCgxDcmVhdGVVcGxvYWQSHS5tZWRpYS52MS5DcmVhdGVVcGxvYWRSZXF1ZXN0Gh4ubWVkaWEudjEuQ3JlYXRlVXBsb2FkUmVzcG9uc2USUwoOQ29tcGxldGVVcGxvYWQSHy5tZWRpYS52MS5Db21wbGV0ZVVwbG9hZFJlcXVlc3QaIC5tZWRpYS52MS5Db21wbGV0ZVVwbG9hZFJlc3BvbnNlElMKDkdldERpcmVjdFBob3RvEh8ubWVkaWEudjEuR2V0RGlyZWN0UGhvdG9SZXF1ZXN0GiAubWVkaWEudjEuR2V0RGlyZWN0UGhvdG9SZXNwb25zZRJQCg1HZXRHcm91cFBob3RvEh4ubWVkaWEudjEuR2V0R3JvdXBQaG90b1JlcXVlc3QaHy5tZWRpYS52MS5HZXRHcm91cFBob3RvUmVzcG9uc2ViBnByb3RvMw");
 
 /**
  * @generated from message media.v1.CreateUploadRequest
@@ -40,6 +40,11 @@ export type CreateUploadRequest = Message<"media.v1.CreateUploadRequest"> & {
    * @generated from field: optional string album_id = 5;
    */
   albumId?: string | undefined;
+
+  /**
+   * @generated from field: optional string peer_id = 6;
+   */
+  peerId?: string | undefined;
 };
 
 /**
@@ -145,6 +150,77 @@ export const CreateAlbumResponseSchema: GenMessage<CreateAlbumResponse> = /*@__P
   messageDesc(file_media_v1_media, 5);
 
 /**
+ * @generated from message media.v1.ListAlbumsRequest
+ */
+export type ListAlbumsRequest = Message<"media.v1.ListAlbumsRequest"> & {
+  /**
+   * @generated from field: string group_id = 1;
+   */
+  groupId: string;
+
+  /**
+   * @generated from field: string cursor = 2;
+   */
+  cursor: string;
+};
+
+/**
+ * Describes the message media.v1.ListAlbumsRequest.
+ * Use `create(ListAlbumsRequestSchema)` to create a new message.
+ */
+export const ListAlbumsRequestSchema: GenMessage<ListAlbumsRequest> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 6);
+
+/**
+ * @generated from message media.v1.Album
+ */
+export type Album = Message<"media.v1.Album"> & {
+  /**
+   * @generated from field: string album_id = 1;
+   */
+  albumId: string;
+
+  /**
+   * @generated from field: string name = 2;
+   */
+  name: string;
+
+  /**
+   * @generated from field: uint32 photo_count = 3;
+   */
+  photoCount: number;
+};
+
+/**
+ * Describes the message media.v1.Album.
+ * Use `create(AlbumSchema)` to create a new message.
+ */
+export const AlbumSchema: GenMessage<Album> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 7);
+
+/**
+ * @generated from message media.v1.ListAlbumsResponse
+ */
+export type ListAlbumsResponse = Message<"media.v1.ListAlbumsResponse"> & {
+  /**
+   * @generated from field: repeated media.v1.Album albums = 1;
+   */
+  albums: Album[];
+
+  /**
+   * @generated from field: string cursor = 2;
+   */
+  cursor: string;
+};
+
+/**
+ * Describes the message media.v1.ListAlbumsResponse.
+ * Use `create(ListAlbumsResponseSchema)` to create a new message.
+ */
+export const ListAlbumsResponseSchema: GenMessage<ListAlbumsResponse> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 8);
+
+/**
  * @generated from message media.v1.SetCoverRequest
  */
 export type SetCoverRequest = Message<"media.v1.SetCoverRequest"> & {
@@ -164,7 +240,7 @@ export type SetCoverRequest = Message<"media.v1.SetCoverRequest"> & {
  * Use `create(SetCoverRequestSchema)` to create a new message.
  */
 export const SetCoverRequestSchema: GenMessage<SetCoverRequest> = /*@__PURE__*/
-  messageDesc(file_media_v1_media, 6);
+  messageDesc(file_media_v1_media, 9);
 
 /**
  * @generated from message media.v1.SetCoverResponse
@@ -181,7 +257,7 @@ export type SetCoverResponse = Message<"media.v1.SetCoverResponse"> & {
  * Use `create(SetCoverResponseSchema)` to create a new message.
  */
 export const SetCoverResponseSchema: GenMessage<SetCoverResponse> = /*@__PURE__*/
-  messageDesc(file_media_v1_media, 7);
+  messageDesc(file_media_v1_media, 10);
 
 /**
  * @generated from message media.v1.DeletePhotoRequest
@@ -198,7 +274,7 @@ export type DeletePhotoRequest = Message<"media.v1.DeletePhotoRequest"> & {
  * Use `create(DeletePhotoRequestSchema)` to create a new message.
  */
 export const DeletePhotoRequestSchema: GenMessage<DeletePhotoRequest> = /*@__PURE__*/
-  messageDesc(file_media_v1_media, 8);
+  messageDesc(file_media_v1_media, 11);
 
 /**
  * @generated from message media.v1.DeletePhotoResponse
@@ -215,7 +291,7 @@ export type DeletePhotoResponse = Message<"media.v1.DeletePhotoResponse"> & {
  * Use `create(DeletePhotoResponseSchema)` to create a new message.
  */
 export const DeletePhotoResponseSchema: GenMessage<DeletePhotoResponse> = /*@__PURE__*/
-  messageDesc(file_media_v1_media, 9);
+  messageDesc(file_media_v1_media, 12);
 
 /**
  * @generated from message media.v1.ListPhotosRequest
@@ -242,7 +318,7 @@ export type ListPhotosRequest = Message<"media.v1.ListPhotosRequest"> & {
  * Use `create(ListPhotosRequestSchema)` to create a new message.
  */
 export const ListPhotosRequestSchema: GenMessage<ListPhotosRequest> = /*@__PURE__*/
-  messageDesc(file_media_v1_media, 10);
+  messageDesc(file_media_v1_media, 13);
 
 /**
  * @generated from message media.v1.Photo
@@ -272,6 +348,16 @@ export type Photo = Message<"media.v1.Photo"> & {
    * @generated from field: bool is_cover = 5;
    */
   isCover: boolean;
+
+  /**
+   * @generated from field: string content_type = 6;
+   */
+  contentType: string;
+
+  /**
+   * @generated from field: bool can_delete = 7;
+   */
+  canDelete: boolean;
 };
 
 /**
@@ -279,7 +365,7 @@ export type Photo = Message<"media.v1.Photo"> & {
  * Use `create(PhotoSchema)` to create a new message.
  */
 export const PhotoSchema: GenMessage<Photo> = /*@__PURE__*/
-  messageDesc(file_media_v1_media, 11);
+  messageDesc(file_media_v1_media, 14);
 
 /**
  * @generated from message media.v1.ListPhotosResponse
@@ -301,7 +387,85 @@ export type ListPhotosResponse = Message<"media.v1.ListPhotosResponse"> & {
  * Use `create(ListPhotosResponseSchema)` to create a new message.
  */
 export const ListPhotosResponseSchema: GenMessage<ListPhotosResponse> = /*@__PURE__*/
-  messageDesc(file_media_v1_media, 12);
+  messageDesc(file_media_v1_media, 15);
+
+/**
+ * @generated from message media.v1.GetDirectPhotoRequest
+ */
+export type GetDirectPhotoRequest = Message<"media.v1.GetDirectPhotoRequest"> & {
+  /**
+   * @generated from field: string peer_id = 1;
+   */
+  peerId: string;
+
+  /**
+   * @generated from field: string asset_id = 2;
+   */
+  assetId: string;
+};
+
+/**
+ * Describes the message media.v1.GetDirectPhotoRequest.
+ * Use `create(GetDirectPhotoRequestSchema)` to create a new message.
+ */
+export const GetDirectPhotoRequestSchema: GenMessage<GetDirectPhotoRequest> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 16);
+
+/**
+ * @generated from message media.v1.GetDirectPhotoResponse
+ */
+export type GetDirectPhotoResponse = Message<"media.v1.GetDirectPhotoResponse"> & {
+  /**
+   * @generated from field: media.v1.Photo photo = 1;
+   */
+  photo?: Photo | undefined;
+};
+
+/**
+ * Describes the message media.v1.GetDirectPhotoResponse.
+ * Use `create(GetDirectPhotoResponseSchema)` to create a new message.
+ */
+export const GetDirectPhotoResponseSchema: GenMessage<GetDirectPhotoResponse> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 17);
+
+/**
+ * @generated from message media.v1.GetGroupPhotoRequest
+ */
+export type GetGroupPhotoRequest = Message<"media.v1.GetGroupPhotoRequest"> & {
+  /**
+   * @generated from field: string group_id = 1;
+   */
+  groupId: string;
+
+  /**
+   * @generated from field: string asset_id = 2;
+   */
+  assetId: string;
+};
+
+/**
+ * Describes the message media.v1.GetGroupPhotoRequest.
+ * Use `create(GetGroupPhotoRequestSchema)` to create a new message.
+ */
+export const GetGroupPhotoRequestSchema: GenMessage<GetGroupPhotoRequest> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 18);
+
+/**
+ * @generated from message media.v1.GetGroupPhotoResponse
+ */
+export type GetGroupPhotoResponse = Message<"media.v1.GetGroupPhotoResponse"> & {
+  /**
+   * @generated from field: media.v1.Photo photo = 1;
+   */
+  photo?: Photo | undefined;
+};
+
+/**
+ * Describes the message media.v1.GetGroupPhotoResponse.
+ * Use `create(GetGroupPhotoResponseSchema)` to create a new message.
+ */
+export const GetGroupPhotoResponseSchema: GenMessage<GetGroupPhotoResponse> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 19);
 
 /**
  * @generated from service media.v1.MediaService
@@ -314,6 +478,14 @@ export const MediaService: GenService<{
     methodKind: "unary";
     input: typeof CreateAlbumRequestSchema;
     output: typeof CreateAlbumResponseSchema;
+  },
+  /**
+   * @generated from rpc media.v1.MediaService.ListAlbums
+   */
+  listAlbums: {
+    methodKind: "unary";
+    input: typeof ListAlbumsRequestSchema;
+    output: typeof ListAlbumsResponseSchema;
   },
   /**
    * @generated from rpc media.v1.MediaService.SetCover
@@ -354,6 +526,22 @@ export const MediaService: GenService<{
     methodKind: "unary";
     input: typeof CompleteUploadRequestSchema;
     output: typeof CompleteUploadResponseSchema;
+  },
+  /**
+   * @generated from rpc media.v1.MediaService.GetDirectPhoto
+   */
+  getDirectPhoto: {
+    methodKind: "unary";
+    input: typeof GetDirectPhotoRequestSchema;
+    output: typeof GetDirectPhotoResponseSchema;
+  },
+  /**
+   * @generated from rpc media.v1.MediaService.GetGroupPhoto
+   */
+  getGroupPhoto: {
+    methodKind: "unary";
+    input: typeof GetGroupPhotoRequestSchema;
+    output: typeof GetGroupPhotoResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_media_v1_media, 0);

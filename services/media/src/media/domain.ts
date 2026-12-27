@@ -1,6 +1,6 @@
 export const IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
-export const ANIMATED_AND_VIDEO_TYPES = ['image/gif', 'video/mp4', 'video/webm', 'video/quicktime'];
-export const ALLOWED_MEDIA_TYPES = [...IMAGE_TYPES, ...ANIMATED_AND_VIDEO_TYPES];
+export const VIDEO_TYPES = ['video/mp4', 'video/webm', 'video/quicktime'];
+export const ALLOWED_MEDIA_TYPES = [...IMAGE_TYPES, ...VIDEO_TYPES];
 
 const MAX_IMAGE_BYTES = 10_485_760n; // 10 MB
 const MAX_VIDEO_BYTES = 52_428_800n; // 50 MB

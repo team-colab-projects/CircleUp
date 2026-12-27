@@ -124,6 +124,7 @@ model ChatMessage {
   author User @relation(fields: [authorId], references: [id], onDelete: Cascade)
   body String
   replyTo String? @db.Uuid
+  photoId String? @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   edited Boolean @default(false)
   deleted Boolean @default(false)
@@ -385,7 +386,11 @@ model DirectMessage {
   recipientId String @db.Uuid
   recipient User @relation("DmRecipient", fields: [recipientId], references: [id], onDelete: Cascade)
   body String
+  photoId String? @db.Uuid
   createdAt DateTime @default(now()) @db.Timestamptz(3)
+  replyTo String? @db.Uuid
+  editedAt DateTime? @db.Timestamptz(3)
+  deletedAt DateTime? @db.Timestamptz(3)
   @@index([pairKey, sequence])
   @@index([senderId])
   @@index([recipientId])

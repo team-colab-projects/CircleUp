@@ -113,6 +113,21 @@ export class GroupsController {
     return this.run(() => this.social.listDirectMessages(input, actor));
   }
 
+  @GrpcMethod('GroupsService', 'GetDirectConversation')
+  getDirectConversation(@Payload() input: Record<string, unknown>, @CurrentActor() actor: ActorContext) {
+    return this.run(() => this.social.getDirectConversation(input, actor));
+  }
+
+  @GrpcMethod('GroupsService', 'EditDirectMessage')
+  editDirectMessage(@Payload() input: Record<string, unknown>, @CurrentActor() actor: ActorContext) {
+    return this.run(() => this.social.updateDirectMessage(input, actor, false));
+  }
+
+  @GrpcMethod('GroupsService', 'DeleteDirectMessage')
+  deleteDirectMessage(@Payload() input: Record<string, unknown>, @CurrentActor() actor: ActorContext) {
+    return this.run(() => this.social.updateDirectMessage(input, actor, true));
+  }
+
   @GrpcMethod('GroupsService', 'SendDirectMessage')
   sendDirectMessage(@Payload() input: Record<string, unknown>, @CurrentActor() actor: ActorContext) {
     return this.run(() => this.social.sendDirectMessage(input, actor));

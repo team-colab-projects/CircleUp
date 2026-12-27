@@ -27,7 +27,7 @@ export function activityRoutes(
     core,
     'core',
     [GroupsService],
-    ['CreateGroup', 'GetGroup', 'ListMyGroups', 'ListMembers', 'UpdateMemberRole', 'UpdateGroupState', 'InviteMember', 'InviteMemberByContact', 'AcceptInvitation', 'DeclineInvitation', 'ListInvitations', 'RevokeInvitation', 'RemoveMember', 'TransferOwnership', 'LeaveGroup', 'ListMessages', 'SendMessage', 'EditMessage', 'DeleteMessage', 'SendFriendRequest', 'RespondFriendRequest', 'CancelFriendRequest', 'ListSocialOverview', 'ListDirectMessages', 'SendDirectMessage'],
+    ['CreateGroup', 'GetGroup', 'ListMyGroups', 'ListMembers', 'UpdateMemberRole', 'UpdateGroupState', 'InviteMember', 'InviteMemberByContact', 'AcceptInvitation', 'DeclineInvitation', 'ListInvitations', 'RevokeInvitation', 'RemoveMember', 'TransferOwnership', 'LeaveGroup', 'ListMessages', 'SendMessage', 'EditMessage', 'DeleteMessage', 'SendFriendRequest', 'RespondFriendRequest', 'CancelFriendRequest', 'ListSocialOverview', 'ListDirectMessages', 'SendDirectMessage', 'EditDirectMessage', 'DeleteDirectMessage'],
   )(router);
   createDomainRoutes(
     core,
@@ -75,6 +75,9 @@ export function activityRoutes(
       'CreateUpload',
       'CompleteUpload',
       'ListPhotos',
+      'ListAlbums',
+      'GetDirectPhoto',
+      'GetGroupPhoto',
       'DeletePhoto',
       'CreateAlbum',
       'SetCover',

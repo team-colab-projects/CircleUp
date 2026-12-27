@@ -142,12 +142,14 @@ export interface CallSummary {
   createdAt?: Date | undefined;
   endedAt?: Date | undefined;
   participants: CallParticipant[];
+  directRecipientId?: string | undefined;
 }
 
 export interface StartCallRequest {
   groupId: string;
   eventId?: string | undefined;
   type: CallType;
+  peerId?: string | undefined;
 }
 
 export interface StartCallResponse {
@@ -201,6 +203,8 @@ export interface ListCallsRequest {
   groupId: string;
   status?: CallStatus | undefined;
   page?: PageRequest | undefined;
+  peerId?: string | undefined;
+  directOnly: boolean;
 }
 
 export interface ListCallsResponse {
@@ -498,6 +502,7 @@ function createBaseCallSummary(): CallSummary {
     createdAt: undefined,
     endedAt: undefined,
     participants: [],
+    directRecipientId: undefined,
   };
 }
 
@@ -538,6 +543,9 @@ export const CallSummary: MessageFns<CallSummary> = {
     }
     for (const v of message.participants) {
       CallParticipant.encode(v!, writer.uint32(98).fork()).join();
+    }
+    if (message.directRecipientId !== undefined) {
+      writer.uint32(106).string(message.directRecipientId);
     }
     return writer;
   },
@@ -651,6 +659,14 @@ export const CallSummary: MessageFns<CallSummary> = {
             message.participants.push(CallParticipant.decode(reader, reader.uint32()));
             continue;
           }
+          case 13: {
+            if (tag !== 106) {
+              break;
+            }
+
+            message.directRecipientId = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -715,6 +731,11 @@ export const CallSummary: MessageFns<CallSummary> = {
       participants: globalThis.Array.isArray(object?.participants)
         ? object.participants.map((e: any) => CallParticipant.fromJSON(e))
         : [],
+      directRecipientId: isSet(object.directRecipientId)
+        ? globalThis.String(object.directRecipientId)
+        : isSet(object.direct_recipient_id)
+        ? globalThis.String(object.direct_recipient_id)
+        : undefined,
     };
   },
 
@@ -756,6 +777,9 @@ export const CallSummary: MessageFns<CallSummary> = {
     if (message.participants?.length) {
       obj.participants = message.participants.map((e) => CallParticipant.toJSON(e));
     }
+    if (message.directRecipientId !== undefined) {
+      obj.directRecipientId = message.directRecipientId;
+    }
     return obj;
   },
 
@@ -776,12 +800,13 @@ export const CallSummary: MessageFns<CallSummary> = {
     message.createdAt = object.createdAt ?? undefined;
     message.endedAt = object.endedAt ?? undefined;
     message.participants = object.participants?.map((e) => CallParticipant.fromPartial(e)) || [];
+    message.directRecipientId = object.directRecipientId ?? undefined;
     return message;
   },
 };
 
 function createBaseStartCallRequest(): StartCallRequest {
-  return { groupId: "", eventId: undefined, type: 0 };
+  return { groupId: "", eventId: undefined, type: 0, peerId: undefined };
 }
 
 export const StartCallRequest: MessageFns<StartCallRequest> = {
@@ -794,6 +819,9 @@ export const StartCallRequest: MessageFns<StartCallRequest> = {
     }
     if (message.type !== 0) {
       writer.uint32(24).int32(message.type);
+    }
+    if (message.peerId !== undefined) {
+      writer.uint32(34).string(message.peerId);
     }
     return writer;
   },
@@ -835,6 +863,14 @@ export const StartCallRequest: MessageFns<StartCallRequest> = {
             message.type = reader.int32() as any;
             continue;
           }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.peerId = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -860,6 +896,11 @@ export const StartCallRequest: MessageFns<StartCallRequest> = {
         ? globalThis.String(object.event_id)
         : undefined,
       type: isSet(object.type) ? callTypeFromJSON(object.type) : 0,
+      peerId: isSet(object.peerId)
+        ? globalThis.String(object.peerId)
+        : isSet(object.peer_id)
+        ? globalThis.String(object.peer_id)
+        : undefined,
     };
   },
 
@@ -874,6 +915,9 @@ export const StartCallRequest: MessageFns<StartCallRequest> = {
     if (message.type !== 0) {
       obj.type = callTypeToJSON(message.type);
     }
+    if (message.peerId !== undefined) {
+      obj.peerId = message.peerId;
+    }
     return obj;
   },
 
@@ -885,6 +929,7 @@ export const StartCallRequest: MessageFns<StartCallRequest> = {
     message.groupId = object.groupId ?? "";
     message.eventId = object.eventId ?? undefined;
     message.type = object.type ?? 0;
+    message.peerId = object.peerId ?? undefined;
     return message;
   },
 };
@@ -1749,7 +1794,7 @@ export const GetCallResponse: MessageFns<GetCallResponse> = {
 };
 
 function createBaseListCallsRequest(): ListCallsRequest {
-  return { groupId: "", status: undefined, page: undefined };
+  return { groupId: "", status: undefined, page: undefined, peerId: undefined, directOnly: false };
 }
 
 export const ListCallsRequest: MessageFns<ListCallsRequest> = {
@@ -1762,6 +1807,12 @@ export const ListCallsRequest: MessageFns<ListCallsRequest> = {
     }
     if (message.page !== undefined) {
       PageRequest.encode(message.page, writer.uint32(26).fork()).join();
+    }
+    if (message.peerId !== undefined) {
+      writer.uint32(34).string(message.peerId);
+    }
+    if (message.directOnly !== false) {
+      writer.uint32(40).bool(message.directOnly);
     }
     return writer;
   },
@@ -1803,6 +1854,22 @@ export const ListCallsRequest: MessageFns<ListCallsRequest> = {
             message.page = PageRequest.decode(reader, reader.uint32());
             continue;
           }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.peerId = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.directOnly = reader.bool();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1824,6 +1891,16 @@ export const ListCallsRequest: MessageFns<ListCallsRequest> = {
         : "",
       status: isSet(object.status) ? callStatusFromJSON(object.status) : undefined,
       page: isSet(object.page) ? PageRequest.fromJSON(object.page) : undefined,
+      peerId: isSet(object.peerId)
+        ? globalThis.String(object.peerId)
+        : isSet(object.peer_id)
+        ? globalThis.String(object.peer_id)
+        : undefined,
+      directOnly: isSet(object.directOnly)
+        ? globalThis.Boolean(object.directOnly)
+        : isSet(object.direct_only)
+        ? globalThis.Boolean(object.direct_only)
+        : false,
     };
   },
 
@@ -1838,6 +1915,12 @@ export const ListCallsRequest: MessageFns<ListCallsRequest> = {
     if (message.page !== undefined) {
       obj.page = PageRequest.toJSON(message.page);
     }
+    if (message.peerId !== undefined) {
+      obj.peerId = message.peerId;
+    }
+    if (message.directOnly !== false) {
+      obj.directOnly = message.directOnly;
+    }
     return obj;
   },
 
@@ -1851,6 +1934,8 @@ export const ListCallsRequest: MessageFns<ListCallsRequest> = {
     message.page = (object.page !== undefined && object.page !== null)
       ? PageRequest.fromPartial(object.page)
       : undefined;
+    message.peerId = object.peerId ?? undefined;
+    message.directOnly = object.directOnly ?? false;
     return message;
   },
 };

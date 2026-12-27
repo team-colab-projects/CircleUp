@@ -360,6 +360,7 @@ export interface SendMessageRequest {
   messageId: string;
   body: string;
   replyTo: string;
+  photoId?: string | undefined;
 }
 
 export interface SendMessageResponse {
@@ -399,6 +400,7 @@ export interface ChatEntry {
   replyTo: string;
   quote: string;
   authorId: string;
+  photoId?: string | undefined;
 }
 
 export interface SendFriendRequestRequest {
@@ -467,10 +469,37 @@ export interface SendDirectMessageRequest {
   peerId: string;
   messageId: string;
   body: string;
+  photoId?: string | undefined;
+  replyTo: string;
+}
+
+export interface EditDirectMessageRequest {
+  peerId: string;
+  messageId: string;
+  body: string;
+}
+
+export interface EditDirectMessageResponse {
+}
+
+export interface DeleteDirectMessageRequest {
+  peerId: string;
+  messageId: string;
+}
+
+export interface DeleteDirectMessageResponse {
 }
 
 export interface SendDirectMessageResponse {
   messageId: string;
+}
+
+export interface GetDirectConversationRequest {
+  peerId: string;
+}
+
+export interface GetDirectConversationResponse {
+  conversationId: string;
 }
 
 function createBaseGroupSummary(): GroupSummary {
@@ -4134,7 +4163,7 @@ export const ListMessagesResponse: MessageFns<ListMessagesResponse> = {
 };
 
 function createBaseSendMessageRequest(): SendMessageRequest {
-  return { groupId: "", messageId: "", body: "", replyTo: "" };
+  return { groupId: "", messageId: "", body: "", replyTo: "", photoId: undefined };
 }
 
 export const SendMessageRequest: MessageFns<SendMessageRequest> = {
@@ -4150,6 +4179,9 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
     }
     if (message.replyTo !== "") {
       writer.uint32(34).string(message.replyTo);
+    }
+    if (message.photoId !== undefined) {
+      writer.uint32(42).string(message.photoId);
     }
     return writer;
   },
@@ -4199,6 +4231,14 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
             message.replyTo = reader.string();
             continue;
           }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.photoId = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -4229,6 +4269,11 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
         : isSet(object.reply_to)
         ? globalThis.String(object.reply_to)
         : "",
+      photoId: isSet(object.photoId)
+        ? globalThis.String(object.photoId)
+        : isSet(object.photo_id)
+        ? globalThis.String(object.photo_id)
+        : undefined,
     };
   },
 
@@ -4246,6 +4291,9 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
     if (message.replyTo !== "") {
       obj.replyTo = message.replyTo;
     }
+    if (message.photoId !== undefined) {
+      obj.photoId = message.photoId;
+    }
     return obj;
   },
 
@@ -4258,6 +4306,7 @@ export const SendMessageRequest: MessageFns<SendMessageRequest> = {
     message.messageId = object.messageId ?? "";
     message.body = object.body ?? "";
     message.replyTo = object.replyTo ?? "";
+    message.photoId = object.photoId ?? undefined;
     return message;
   },
 };
@@ -4751,6 +4800,7 @@ function createBaseChatEntry(): ChatEntry {
     replyTo: "",
     quote: "",
     authorId: "",
+    photoId: undefined,
   };
 }
 
@@ -4785,6 +4835,9 @@ export const ChatEntry: MessageFns<ChatEntry> = {
     }
     if (message.authorId !== "") {
       writer.uint32(82).string(message.authorId);
+    }
+    if (message.photoId !== undefined) {
+      writer.uint32(90).string(message.photoId);
     }
     return writer;
   },
@@ -4882,6 +4935,14 @@ export const ChatEntry: MessageFns<ChatEntry> = {
             message.authorId = reader.string();
             continue;
           }
+          case 11: {
+            if (tag !== 90) {
+              break;
+            }
+
+            message.photoId = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -4926,6 +4987,11 @@ export const ChatEntry: MessageFns<ChatEntry> = {
         : isSet(object.author_id)
         ? globalThis.String(object.author_id)
         : "",
+      photoId: isSet(object.photoId)
+        ? globalThis.String(object.photoId)
+        : isSet(object.photo_id)
+        ? globalThis.String(object.photo_id)
+        : undefined,
     };
   },
 
@@ -4961,6 +5027,9 @@ export const ChatEntry: MessageFns<ChatEntry> = {
     if (message.authorId !== "") {
       obj.authorId = message.authorId;
     }
+    if (message.photoId !== undefined) {
+      obj.photoId = message.photoId;
+    }
     return obj;
   },
 
@@ -4979,6 +5048,7 @@ export const ChatEntry: MessageFns<ChatEntry> = {
     message.replyTo = object.replyTo ?? "";
     message.quote = object.quote ?? "";
     message.authorId = object.authorId ?? "";
+    message.photoId = object.photoId ?? undefined;
     return message;
   },
 };
@@ -6113,7 +6183,7 @@ export const ListDirectMessagesResponse: MessageFns<ListDirectMessagesResponse> 
 };
 
 function createBaseSendDirectMessageRequest(): SendDirectMessageRequest {
-  return { peerId: "", messageId: "", body: "" };
+  return { peerId: "", messageId: "", body: "", photoId: undefined, replyTo: "" };
 }
 
 export const SendDirectMessageRequest: MessageFns<SendDirectMessageRequest> = {
@@ -6126,6 +6196,12 @@ export const SendDirectMessageRequest: MessageFns<SendDirectMessageRequest> = {
     }
     if (message.body !== "") {
       writer.uint32(26).string(message.body);
+    }
+    if (message.photoId !== undefined) {
+      writer.uint32(34).string(message.photoId);
+    }
+    if (message.replyTo !== "") {
+      writer.uint32(42).string(message.replyTo);
     }
     return writer;
   },
@@ -6167,6 +6243,22 @@ export const SendDirectMessageRequest: MessageFns<SendDirectMessageRequest> = {
             message.body = reader.string();
             continue;
           }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.photoId = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.replyTo = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -6192,6 +6284,16 @@ export const SendDirectMessageRequest: MessageFns<SendDirectMessageRequest> = {
         ? globalThis.String(object.message_id)
         : "",
       body: isSet(object.body) ? globalThis.String(object.body) : "",
+      photoId: isSet(object.photoId)
+        ? globalThis.String(object.photoId)
+        : isSet(object.photo_id)
+        ? globalThis.String(object.photo_id)
+        : undefined,
+      replyTo: isSet(object.replyTo)
+        ? globalThis.String(object.replyTo)
+        : isSet(object.reply_to)
+        ? globalThis.String(object.reply_to)
+        : "",
     };
   },
 
@@ -6206,6 +6308,12 @@ export const SendDirectMessageRequest: MessageFns<SendDirectMessageRequest> = {
     if (message.body !== "") {
       obj.body = message.body;
     }
+    if (message.photoId !== undefined) {
+      obj.photoId = message.photoId;
+    }
+    if (message.replyTo !== "") {
+      obj.replyTo = message.replyTo;
+    }
     return obj;
   },
 
@@ -6217,6 +6325,314 @@ export const SendDirectMessageRequest: MessageFns<SendDirectMessageRequest> = {
     message.peerId = object.peerId ?? "";
     message.messageId = object.messageId ?? "";
     message.body = object.body ?? "";
+    message.photoId = object.photoId ?? undefined;
+    message.replyTo = object.replyTo ?? "";
+    return message;
+  },
+};
+
+function createBaseEditDirectMessageRequest(): EditDirectMessageRequest {
+  return { peerId: "", messageId: "", body: "" };
+}
+
+export const EditDirectMessageRequest: MessageFns<EditDirectMessageRequest> = {
+  encode(message: EditDirectMessageRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.peerId !== "") {
+      writer.uint32(10).string(message.peerId);
+    }
+    if (message.messageId !== "") {
+      writer.uint32(18).string(message.messageId);
+    }
+    if (message.body !== "") {
+      writer.uint32(26).string(message.body);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): EditDirectMessageRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseEditDirectMessageRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.peerId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.messageId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.body = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): EditDirectMessageRequest {
+    return {
+      peerId: isSet(object.peerId)
+        ? globalThis.String(object.peerId)
+        : isSet(object.peer_id)
+        ? globalThis.String(object.peer_id)
+        : "",
+      messageId: isSet(object.messageId)
+        ? globalThis.String(object.messageId)
+        : isSet(object.message_id)
+        ? globalThis.String(object.message_id)
+        : "",
+      body: isSet(object.body) ? globalThis.String(object.body) : "",
+    };
+  },
+
+  toJSON(message: EditDirectMessageRequest): unknown {
+    const obj: any = {};
+    if (message.peerId !== "") {
+      obj.peerId = message.peerId;
+    }
+    if (message.messageId !== "") {
+      obj.messageId = message.messageId;
+    }
+    if (message.body !== "") {
+      obj.body = message.body;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<EditDirectMessageRequest>, I>>(base?: I): EditDirectMessageRequest {
+    return EditDirectMessageRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<EditDirectMessageRequest>, I>>(object: I): EditDirectMessageRequest {
+    const message = createBaseEditDirectMessageRequest();
+    message.peerId = object.peerId ?? "";
+    message.messageId = object.messageId ?? "";
+    message.body = object.body ?? "";
+    return message;
+  },
+};
+
+function createBaseEditDirectMessageResponse(): EditDirectMessageResponse {
+  return {};
+}
+
+export const EditDirectMessageResponse: MessageFns<EditDirectMessageResponse> = {
+  encode(_: EditDirectMessageResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): EditDirectMessageResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseEditDirectMessageResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(_: any): EditDirectMessageResponse {
+    return {};
+  },
+
+  toJSON(_: EditDirectMessageResponse): unknown {
+    const obj: any = {};
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<EditDirectMessageResponse>, I>>(base?: I): EditDirectMessageResponse {
+    return EditDirectMessageResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<EditDirectMessageResponse>, I>>(_: I): EditDirectMessageResponse {
+    const message = createBaseEditDirectMessageResponse();
+    return message;
+  },
+};
+
+function createBaseDeleteDirectMessageRequest(): DeleteDirectMessageRequest {
+  return { peerId: "", messageId: "" };
+}
+
+export const DeleteDirectMessageRequest: MessageFns<DeleteDirectMessageRequest> = {
+  encode(message: DeleteDirectMessageRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.peerId !== "") {
+      writer.uint32(10).string(message.peerId);
+    }
+    if (message.messageId !== "") {
+      writer.uint32(18).string(message.messageId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DeleteDirectMessageRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseDeleteDirectMessageRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.peerId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.messageId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): DeleteDirectMessageRequest {
+    return {
+      peerId: isSet(object.peerId)
+        ? globalThis.String(object.peerId)
+        : isSet(object.peer_id)
+        ? globalThis.String(object.peer_id)
+        : "",
+      messageId: isSet(object.messageId)
+        ? globalThis.String(object.messageId)
+        : isSet(object.message_id)
+        ? globalThis.String(object.message_id)
+        : "",
+    };
+  },
+
+  toJSON(message: DeleteDirectMessageRequest): unknown {
+    const obj: any = {};
+    if (message.peerId !== "") {
+      obj.peerId = message.peerId;
+    }
+    if (message.messageId !== "") {
+      obj.messageId = message.messageId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<DeleteDirectMessageRequest>, I>>(base?: I): DeleteDirectMessageRequest {
+    return DeleteDirectMessageRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<DeleteDirectMessageRequest>, I>>(object: I): DeleteDirectMessageRequest {
+    const message = createBaseDeleteDirectMessageRequest();
+    message.peerId = object.peerId ?? "";
+    message.messageId = object.messageId ?? "";
+    return message;
+  },
+};
+
+function createBaseDeleteDirectMessageResponse(): DeleteDirectMessageResponse {
+  return {};
+}
+
+export const DeleteDirectMessageResponse: MessageFns<DeleteDirectMessageResponse> = {
+  encode(_: DeleteDirectMessageResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DeleteDirectMessageResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseDeleteDirectMessageResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(_: any): DeleteDirectMessageResponse {
+    return {};
+  },
+
+  toJSON(_: DeleteDirectMessageResponse): unknown {
+    const obj: any = {};
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<DeleteDirectMessageResponse>, I>>(base?: I): DeleteDirectMessageResponse {
+    return DeleteDirectMessageResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<DeleteDirectMessageResponse>, I>>(_: I): DeleteDirectMessageResponse {
+    const message = createBaseDeleteDirectMessageResponse();
     return message;
   },
 };
@@ -6290,6 +6706,154 @@ export const SendDirectMessageResponse: MessageFns<SendDirectMessageResponse> = 
   fromPartial<I extends Exact<DeepPartial<SendDirectMessageResponse>, I>>(object: I): SendDirectMessageResponse {
     const message = createBaseSendDirectMessageResponse();
     message.messageId = object.messageId ?? "";
+    return message;
+  },
+};
+
+function createBaseGetDirectConversationRequest(): GetDirectConversationRequest {
+  return { peerId: "" };
+}
+
+export const GetDirectConversationRequest: MessageFns<GetDirectConversationRequest> = {
+  encode(message: GetDirectConversationRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.peerId !== "") {
+      writer.uint32(10).string(message.peerId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetDirectConversationRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetDirectConversationRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.peerId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetDirectConversationRequest {
+    return {
+      peerId: isSet(object.peerId)
+        ? globalThis.String(object.peerId)
+        : isSet(object.peer_id)
+        ? globalThis.String(object.peer_id)
+        : "",
+    };
+  },
+
+  toJSON(message: GetDirectConversationRequest): unknown {
+    const obj: any = {};
+    if (message.peerId !== "") {
+      obj.peerId = message.peerId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetDirectConversationRequest>, I>>(base?: I): GetDirectConversationRequest {
+    return GetDirectConversationRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetDirectConversationRequest>, I>>(object: I): GetDirectConversationRequest {
+    const message = createBaseGetDirectConversationRequest();
+    message.peerId = object.peerId ?? "";
+    return message;
+  },
+};
+
+function createBaseGetDirectConversationResponse(): GetDirectConversationResponse {
+  return { conversationId: "" };
+}
+
+export const GetDirectConversationResponse: MessageFns<GetDirectConversationResponse> = {
+  encode(message: GetDirectConversationResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.conversationId !== "") {
+      writer.uint32(10).string(message.conversationId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetDirectConversationResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetDirectConversationResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.conversationId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetDirectConversationResponse {
+    return {
+      conversationId: isSet(object.conversationId)
+        ? globalThis.String(object.conversationId)
+        : isSet(object.conversation_id)
+        ? globalThis.String(object.conversation_id)
+        : "",
+    };
+  },
+
+  toJSON(message: GetDirectConversationResponse): unknown {
+    const obj: any = {};
+    if (message.conversationId !== "") {
+      obj.conversationId = message.conversationId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetDirectConversationResponse>, I>>(base?: I): GetDirectConversationResponse {
+    return GetDirectConversationResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetDirectConversationResponse>, I>>(
+    object: I,
+  ): GetDirectConversationResponse {
+    const message = createBaseGetDirectConversationResponse();
+    message.conversationId = object.conversationId ?? "";
     return message;
   },
 };
@@ -6389,6 +6953,28 @@ export const GroupsServiceService = {
       Buffer.from(ListDirectMessagesResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): ListDirectMessagesResponse => ListDirectMessagesResponse.decode(value),
   },
+  editDirectMessage: {
+    path: "/groups.v1.GroupsService/EditDirectMessage" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: EditDirectMessageRequest): Buffer =>
+      Buffer.from(EditDirectMessageRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): EditDirectMessageRequest => EditDirectMessageRequest.decode(value),
+    responseSerialize: (value: EditDirectMessageResponse): Buffer =>
+      Buffer.from(EditDirectMessageResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): EditDirectMessageResponse => EditDirectMessageResponse.decode(value),
+  },
+  deleteDirectMessage: {
+    path: "/groups.v1.GroupsService/DeleteDirectMessage" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: DeleteDirectMessageRequest): Buffer =>
+      Buffer.from(DeleteDirectMessageRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): DeleteDirectMessageRequest => DeleteDirectMessageRequest.decode(value),
+    responseSerialize: (value: DeleteDirectMessageResponse): Buffer =>
+      Buffer.from(DeleteDirectMessageResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): DeleteDirectMessageResponse => DeleteDirectMessageResponse.decode(value),
+  },
   sendDirectMessage: {
     path: "/groups.v1.GroupsService/SendDirectMessage" as const,
     requestStream: false as const,
@@ -6399,6 +6985,17 @@ export const GroupsServiceService = {
     responseSerialize: (value: SendDirectMessageResponse): Buffer =>
       Buffer.from(SendDirectMessageResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): SendDirectMessageResponse => SendDirectMessageResponse.decode(value),
+  },
+  getDirectConversation: {
+    path: "/groups.v1.GroupsService/GetDirectConversation" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetDirectConversationRequest): Buffer =>
+      Buffer.from(GetDirectConversationRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetDirectConversationRequest => GetDirectConversationRequest.decode(value),
+    responseSerialize: (value: GetDirectConversationResponse): Buffer =>
+      Buffer.from(GetDirectConversationResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetDirectConversationResponse => GetDirectConversationResponse.decode(value),
   },
   getMembership: {
     path: "/groups.v1.GroupsService/GetMembership" as const,
@@ -6576,7 +7173,10 @@ export interface GroupsServiceServer extends UntypedServiceImplementation {
   cancelFriendRequest: handleUnaryCall<CancelFriendRequestRequest, CancelFriendRequestResponse>;
   listSocialOverview: handleUnaryCall<ListSocialOverviewRequest, ListSocialOverviewResponse>;
   listDirectMessages: handleUnaryCall<ListDirectMessagesRequest, ListDirectMessagesResponse>;
+  editDirectMessage: handleUnaryCall<EditDirectMessageRequest, EditDirectMessageResponse>;
+  deleteDirectMessage: handleUnaryCall<DeleteDirectMessageRequest, DeleteDirectMessageResponse>;
   sendDirectMessage: handleUnaryCall<SendDirectMessageRequest, SendDirectMessageResponse>;
+  getDirectConversation: handleUnaryCall<GetDirectConversationRequest, GetDirectConversationResponse>;
   getMembership: handleUnaryCall<GetMembershipRequest, GetMembershipResponse>;
   createGroup: handleUnaryCall<CreateGroupRequest, CreateGroupResponse>;
   inviteMember: handleUnaryCall<InviteMemberRequest, InviteMemberResponse>;
@@ -6731,6 +7331,36 @@ export interface GroupsServiceClient extends Client {
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: ListDirectMessagesResponse) => void,
   ): ClientUnaryCall;
+  editDirectMessage(
+    request: EditDirectMessageRequest,
+    callback: (error: ServiceError | null, response: EditDirectMessageResponse) => void,
+  ): ClientUnaryCall;
+  editDirectMessage(
+    request: EditDirectMessageRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: EditDirectMessageResponse) => void,
+  ): ClientUnaryCall;
+  editDirectMessage(
+    request: EditDirectMessageRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: EditDirectMessageResponse) => void,
+  ): ClientUnaryCall;
+  deleteDirectMessage(
+    request: DeleteDirectMessageRequest,
+    callback: (error: ServiceError | null, response: DeleteDirectMessageResponse) => void,
+  ): ClientUnaryCall;
+  deleteDirectMessage(
+    request: DeleteDirectMessageRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: DeleteDirectMessageResponse) => void,
+  ): ClientUnaryCall;
+  deleteDirectMessage(
+    request: DeleteDirectMessageRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: DeleteDirectMessageResponse) => void,
+  ): ClientUnaryCall;
   sendDirectMessage(
     request: SendDirectMessageRequest,
     callback: (error: ServiceError | null, response: SendDirectMessageResponse) => void,
@@ -6745,6 +7375,21 @@ export interface GroupsServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: SendDirectMessageResponse) => void,
+  ): ClientUnaryCall;
+  getDirectConversation(
+    request: GetDirectConversationRequest,
+    callback: (error: ServiceError | null, response: GetDirectConversationResponse) => void,
+  ): ClientUnaryCall;
+  getDirectConversation(
+    request: GetDirectConversationRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: GetDirectConversationResponse) => void,
+  ): ClientUnaryCall;
+  getDirectConversation(
+    request: GetDirectConversationRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: GetDirectConversationResponse) => void,
   ): ClientUnaryCall;
   getMembership(
     request: GetMembershipRequest,

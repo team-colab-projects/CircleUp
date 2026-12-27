@@ -6,7 +6,7 @@ import { existsSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { resolve } from 'node:path';
-import { actor,check,db,member,mutate,uuid,Tx } from './support';
+import { actor,check,db,directConversation,member,mutate,uuid,Tx } from './support';
 import { accepts, IMAGE_TYPES, manages } from './domain';
 
 async function object<T>(op:string,key:string,args:object={}):Promise<T>{
@@ -40,16 +40,19 @@ async function usage(tx:Tx,groupId:string){
 @Controller()
 export class MediaController {
   @GrpcMethod('MediaService','CreateUpload')
-  async create(r:{groupId:string;filename:string;sizeBytes:unknown;contentType:string;albumId?:string},md:Metadata){
-    const groupId=uuid(r.groupId),uploaderId=actor(md);
-    await member(md,groupId);
+  async create(r:{groupId:string;filename:string;sizeBytes:unknown;contentType:string;albumId?:string;peerId?:string},md:Metadata){
+    const uploaderId=actor(md);
+    const directPeerId = r.peerId == null ? undefined : uuid(r.peerId);
+    check(!directPeerId || (!r.groupId && !r.albumId && IMAGE_TYPES.includes(r.contentType)), 'Direct messages only support photo attachments');
+    const groupId = directPeerId ? await directConversation(md, directPeerId) : uuid(r.groupId);
+    if (!directPeerId) await member(md,groupId);
     check(r.filename?.trim() && r.filename.length<=255 && /^\d{1,10}$/.test(String(r.sizeBytes)),'Invalid file');
     const sizeBytes=BigInt(String(r.sizeBytes));
     const row=await mutate(md,'upload',r,async tx=>{
       check(accepts(r.contentType,sizeBytes,await usage(tx,groupId),quota),'Invalid file or quota exceeded');
       if(r.albumId)check(await tx.album.findFirst({where:{id:uuid(r.albumId),groupId}}),'Invalid album');
       const expiresAt=new Date(Date.now()+600000);
-      const session=await tx.uploadSession.create({data:{groupId,uploaderId,objectKey:'staging/'+randomUUID(),
+      const session=await tx.uploadSession.create({data:{groupId,uploaderId,directPeerId,objectKey:'staging/'+randomUUID(),
         expectedBytes:sizeBytes,expiresAt,filename:r.filename,mime:r.contentType,albumId:r.albumId,
         reservation:{create:{groupId,sizeBytes,expiresAt}}}});
       return {uploadId:session.id,key:session.objectKey};
@@ -64,7 +67,9 @@ export class MediaController {
     const id=uuid(r.uploadId),uploaderId=actor(md);
     const s=await db.uploadSession.findFirst({where:{id,uploaderId}});
     check(s,'Missing session',status.NOT_FOUND);
-    await member(md,s.groupId);
+    if (s.directPeerId) {
+      check(await directConversation(md, s.directPeerId) === s.groupId, 'Conversation access changed', status.PERMISSION_DENIED);
+    } else await member(md,s.groupId);
     if(s.assetId)return {assetId:s.assetId};
     check(s.status==='PENDING'&&s.expiresAt>new Date(),'Expired');
     const objectKey='photos/'+randomUUID();
@@ -76,7 +81,7 @@ export class MediaController {
         const lock=await tx.uploadSession.updateMany({where:{id,status:'PENDING',expiresAt:{gt:new Date()}},data:{status:'COMPLETED'}});
         check(lock.count===1,'Session already used');
         const isStatic = IMAGE_TYPES.includes(s.mime);
-        const asset=await tx.mediaAsset.create({data:{groupId:s.groupId,uploaderId,objectKey,thumbnailKey:isStatic?objectKey+'.thumb':null,
+        const asset=await tx.mediaAsset.create({data:{groupId:s.groupId,uploaderId,directPeerId:s.directPeerId,objectKey,thumbnailKey:isStatic?objectKey+'.thumb':null,
           albumId:s.albumId,filename:s.filename,contentType:isStatic?'image/jpeg':s.mime,sizeBytes:BigInt(bytes)}});
         await tx.uploadSession.update({where:{id},data:{assetId:asset.id}});
         await tx.storageQuotaReservation.update({where:{uploadId:id},data:{status:'CONSUMED'}});
@@ -113,22 +118,81 @@ export class MediaController {
   @GrpcMethod('MediaService','ListPhotos')
   async list(r:{groupId:string;albumId?:string;cursor?:string},md:Metadata){
     const groupId=uuid(r.groupId);
-    await member(md,groupId);
-    const rows=await db.mediaAsset.findMany({where:{groupId,albumId:r.albumId?uuid(r.albumId):undefined,
+    const role = await member(md,groupId);
+    const userId = actor(md);
+    const rows=await db.mediaAsset.findMany({where:{groupId,directPeerId:null,albumId:r.albumId?uuid(r.albumId):undefined,
       id:r.cursor?{gt:uuid(r.cursor)}:undefined},orderBy:{id:'asc'},take:11,include:{album:true}});
     const photos=[];
     for(const row of rows.slice(0,10)){
       photos.push({assetId:row.id,albumId:row.albumId??'',isCover:row.album?.coverId===row.id,
+        contentType: row.contentType, canDelete: row.uploaderId === userId || manages(role),
         url:await object<string>('get',row.objectKey),thumbnail:await object<string>('get',row.thumbnailKey??row.objectKey)});
     }
     return {photos,cursor:rows.length>10?rows[9].id:''};
+  }
+
+  @GrpcMethod('MediaService','ListAlbums')
+  async listAlbums(r: { groupId: string; cursor?: string }, md: Metadata) {
+    const groupId = uuid(r.groupId);
+    await member(md, groupId);
+    const rows = await db.album.findMany({
+      where: { groupId, ...(r.cursor ? { id: { gt: uuid(r.cursor) } } : {}) },
+      orderBy: { id: 'asc' },
+      take: 51,
+      select: { id: true, name: true, _count: { select: { assets: true } } },
+    });
+    const page = rows.slice(0, 50);
+    return {
+      albums: page.map(row => ({ albumId: row.id, name: row.name, photoCount: row._count.assets })),
+      cursor: rows.length > 50 ? page[49].id : '',
+    };
+  }
+
+  @GrpcMethod('MediaService','GetDirectPhoto')
+  async getDirectPhoto(r: { peerId: string; assetId: string }, md: Metadata) {
+    const me = actor(md);
+    const peer = uuid(r.peerId);
+    const conversation = await directConversation(md, peer);
+    const photo = await db.mediaAsset.findFirst({
+      where: { id: uuid(r.assetId), groupId: conversation, OR: [
+        { uploaderId: me, directPeerId: peer },
+        { uploaderId: peer, directPeerId: me },
+      ] },
+    });
+    check(photo, 'Photo unavailable in this conversation', status.NOT_FOUND);
+    return { photo: {
+      assetId: photo.id,
+      contentType: photo.contentType,
+      url: await object<string>('get', photo.objectKey),
+      thumbnail: await object<string>('get', photo.thumbnailKey ?? photo.objectKey),
+    } };
+  }
+
+  @GrpcMethod('MediaService','GetGroupPhoto')
+  async getGroupPhoto(r: { groupId: string; assetId: string }, md: Metadata) {
+    const groupId = uuid(r.groupId);
+    const role = await member(md, groupId);
+    const photo = await db.mediaAsset.findFirst({
+      where: { id: uuid(r.assetId), groupId, directPeerId: null },
+      include: { album: true },
+    });
+    check(photo, 'Photo unavailable in this group', status.NOT_FOUND);
+    return { photo: {
+      assetId: photo.id,
+      albumId: photo.albumId ?? '',
+      isCover: photo.album?.coverId === photo.id,
+      contentType: photo.contentType,
+      canDelete: photo.uploaderId === actor(md) || manages(role),
+      url: await object<string>('get', photo.objectKey),
+      thumbnail: await object<string>('get', photo.thumbnailKey ?? photo.objectKey),
+    } };
   }
 
   @GrpcMethod('MediaService','DeletePhoto')
   async remove(r:{assetId:string},md:Metadata){
     const id=uuid(r.assetId);
     const result=await mutate(md,'delete',r,async tx=>{
-      const asset=await tx.mediaAsset.findUnique({where:{id}});
+      const asset=await tx.mediaAsset.findFirst({where:{id,directPeerId:null}});
       check(asset,'Photo unavailable',status.NOT_FOUND);
       const role=await member(md,asset.groupId);
       check(asset.uploaderId===actor(md)||manages(role),'Permission denied',status.PERMISSION_DENIED);

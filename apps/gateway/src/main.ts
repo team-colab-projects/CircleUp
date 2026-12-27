@@ -21,11 +21,14 @@ import { createDomainRoutes } from './grpc-clients/domain-routes';
 import { createAuthInterceptor } from './auth/auth-guard';
 import { createAuthRoutes } from './auth/auth-rpc';
 import { createNotificationsRoutes } from './notifications/notifications-rpc';
+import { albumStorage } from './media/album-storage';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
   const allowedOrigins = new Set(listEnv('GATEWAY_ALLOWED_ORIGINS', ['http://localhost:3001', 'http://localhost:3002']));
-  app.enableCors({ origin: (origin: string | undefined, callback: (error: Error | null, allowed: boolean) => void) => callback(null, Boolean(origin && allowedOrigins.has(origin))), credentials: true, methods: [...cors.allowedMethods], allowedHeaders: [...cors.allowedHeaders, REQUEST_ID_HEADER, IDEMPOTENCY_KEY_HEADER], exposedHeaders: [...cors.exposedHeaders, REQUEST_ID_HEADER] });
+  const storageOrigin = process.env.MEDIA_STORAGE_ORIGIN;
+  app.enableCors({ origin: (origin: string | undefined, callback: (error: Error | null, allowed: boolean) => void) => callback(null, Boolean(origin && allowedOrigins.has(origin))), credentials: true, methods: [...cors.allowedMethods, ...(storageOrigin ? ['GET', 'PUT'] : [])], allowedHeaders: [...cors.allowedHeaders, REQUEST_ID_HEADER, IDEMPOTENCY_KEY_HEADER], exposedHeaders: [...cors.exposedHeaders, REQUEST_ID_HEADER] });
+  if (storageOrigin) app.use(albumStorage(storageOrigin, process.env.MEDIA_BUCKET || 'circleup-media'));
   const core = app.get<ClientGrpc>(CORE_GRPC);
   const notifications = app.get<ClientGrpc>(NOTIFICATIONS_GRPC);
   const authRoutes = createAuthRoutes(core, allowedOrigins);

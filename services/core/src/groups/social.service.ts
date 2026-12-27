@@ -43,6 +43,14 @@ export class SocialService {
     if (!rel) {
       throw GrpcAppError.permissionDenied('Add this member as a friend to send direct messages.', requestId);
     }
+    return rel.id;
+  }
+
+  async getDirectConversation(input: Input, actor: ActorContext) {
+    const peerId = parseUuid(input.peerId, 'peerId', actor.requestId);
+    return this.db.$transaction(async tx => ({
+      conversationId: await this.assertAcceptedFriend(tx, actor.userId, peerId, actor.requestId),
+    }));
   }
 
   async sendFriendRequest(input: Input, actor: ActorContext) {
@@ -200,7 +208,7 @@ export class SocialService {
 
       if (pairKeys.length > 0) {
         const recent = await tx.directMessage.findMany({
-          where: { pairKey: { in: pairKeys } },
+          where: { pairKey: { in: pairKeys }, deletedAt: null },
           orderBy: { sequence: 'desc' },
           distinct: ['pairKey'],
           select: { pairKey: true, body: true, createdAt: true, senderId: true },
@@ -237,25 +245,32 @@ export class SocialService {
         throw GrpcAppError.invalidArgument('Invalid history cursor.', actor.requestId);
       }
       const rows = await tx.directMessage.findMany({
-        where: { pairKey: key, sequence: cursor ? { lt: cursor.sequence } : undefined },
+        where: { pairKey: key, deletedAt: null, sequence: cursor ? { lt: cursor.sequence } : undefined },
         orderBy: { sequence: 'desc' },
         take: DM_PAGE_SIZE + 1,
         include: { sender: { select: { profile: { select: { displayName: true } } } } },
       });
       const page = rows.slice(0, DM_PAGE_SIZE).reverse();
+      const replyIds = page.flatMap(row => row.replyTo ? [row.replyTo] : []);
+      const parents = replyIds.length ? await tx.directMessage.findMany({
+        where: { pairKey: key, deletedAt: null, id: { in: replyIds } },
+        select: { id: true, body: true },
+      }) : [];
+      const quotes = new Map(parents.map(row => [row.id, row.body]));
       return {
         more: rows.length > DM_PAGE_SIZE,
         messages: page.map(row => ({
           messageId: row.id,
           body: row.body,
+          photoId: row.photoId ?? undefined,
           authorId: row.senderId,
           author: row.sender.profile?.displayName || 'CircleUp user',
           createdAt: row.createdAt.toISOString(),
-          edited: false,
+          edited: Boolean(row.editedAt),
           mine: row.senderId === actor.userId,
-          canDelete: false,
-          replyTo: '',
-          quote: '',
+          canDelete: row.senderId === actor.userId,
+          replyTo: row.replyTo ?? '',
+          quote: quotes.get(row.replyTo ?? '') ?? '',
         })),
       };
     }, { isolationLevel: 'RepeatableRead' });
@@ -264,23 +279,53 @@ export class SocialService {
   async sendDirectMessage(input: Input, actor: ActorContext) {
     const peerId = parseUuid(input.peerId, 'peerId', actor.requestId);
     const messageId = parseUuid(input.messageId, 'messageId', actor.requestId);
+    const photoId = input.photoId == null ? undefined : parseUuid(input.photoId, 'photoId', actor.requestId);
     const body = typeof input.body === 'string' ? input.body.trim() : '';
-    if (!body || body.length > 2000 || body.includes('\0')) {
+    if ((!body && !photoId) || body.length > 2000 || body.includes('\0')) {
       throw GrpcAppError.invalidArgument('Enter 1–2000 characters.', actor.requestId);
     }
     const key = pairKey(actor.userId, peerId);
 
     return this.db.$transaction(async tx => {
       await this.assertAcceptedFriend(tx, actor.userId, peerId, actor.requestId);
+      const existing = await tx.directMessage.findUnique({ where: { id: messageId } });
+      const replyTo = input.replyTo ? parseUuid(input.replyTo, 'replyTo', actor.requestId) : null;
+      if (!existing && replyTo && !await tx.directMessage.findFirst({
+        where: { id: replyTo, pairKey: key, deletedAt: null },
+      })) {
+        throw GrpcAppError.invalidArgument('The message you are replying to is unavailable.', actor.requestId);
+      }
       await tx.directMessage.createMany({
-        data: [{ id: messageId, pairKey: key, senderId: actor.userId, recipientId: peerId, body }],
+        data: [{ id: messageId, pairKey: key, senderId: actor.userId, recipientId: peerId, body: body || 'Photo', photoId, replyTo }],
         skipDuplicates: true,
       });
       const saved = await tx.directMessage.findUnique({ where: { id: messageId } });
-      if (saved?.pairKey !== key || saved.senderId !== actor.userId) {
+      if (saved?.pairKey !== key || saved.senderId !== actor.userId || (saved.photoId ?? undefined) !== photoId || (saved.replyTo ?? null) !== replyTo) {
         throw GrpcAppError.invalidArgument('Message ID unavailable.', actor.requestId);
       }
       return { messageId };
+    });
+  }
+
+  async updateDirectMessage(input: Input, actor: ActorContext, remove: boolean) {
+    const peerId = parseUuid(input.peerId, 'peerId', actor.requestId);
+    const messageId = parseUuid(input.messageId, 'messageId', actor.requestId);
+    const body = typeof input.body === 'string' ? input.body.trim() : '';
+    if (!remove && (!body || body.length > 2000 || body.includes('\0'))) {
+      throw GrpcAppError.invalidArgument('Enter 1–2000 characters.', actor.requestId);
+    }
+
+    return this.db.$transaction(async tx => {
+      await this.assertAcceptedFriend(tx, actor.userId, peerId, actor.requestId);
+      const where = { id: messageId, pairKey: pairKey(actor.userId, peerId), senderId: actor.userId };
+      const updated = await tx.directMessage.updateMany({
+        where: { ...where, deletedAt: null },
+        data: remove ? { deletedAt: new Date(), body: '' } : { body, editedAt: new Date() },
+      });
+      if (!updated.count && !(remove && await tx.directMessage.findFirst({ where }))) {
+        throw GrpcAppError.permissionDenied('Message unavailable.', actor.requestId);
+      }
+      return {};
     });
   }
 }

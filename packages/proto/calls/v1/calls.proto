@@ -54,12 +54,14 @@ message CallSummary {
   google.protobuf.Timestamp created_at = 10;
   optional google.protobuf.Timestamp ended_at = 11;
   repeated CallParticipant participants = 12;
+  optional string direct_recipient_id = 13;
 }
 
 message StartCallRequest {
   string group_id = 1;
   optional string event_id = 2;
   CallType type = 3;
+  optional string peer_id = 4;
 }
 message StartCallResponse {
   string call_id = 1;
@@ -108,6 +110,8 @@ message ListCallsRequest {
   string group_id = 1;
   optional CallStatus status = 2;
   common.v1.PageRequest page = 3;
+  optional string peer_id = 4;
+  bool direct_only = 5;
 }
 message ListCallsResponse {
   repeated CallSummary calls = 1;

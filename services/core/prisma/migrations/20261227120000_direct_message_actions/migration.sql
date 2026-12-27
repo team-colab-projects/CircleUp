@@ -1,0 +1,4 @@
+ALTER TABLE "DirectMessage"
+  ADD COLUMN "replyTo" UUID,
+  ADD COLUMN "editedAt" TIMESTAMPTZ(3),
+  ADD COLUMN "deletedAt" TIMESTAMPTZ(3);

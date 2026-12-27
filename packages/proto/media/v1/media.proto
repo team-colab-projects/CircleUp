@@ -3,24 +3,34 @@ package media.v1;
 
 service MediaService {
   rpc CreateAlbum(CreateAlbumRequest) returns (CreateAlbumResponse);
+  rpc ListAlbums(ListAlbumsRequest) returns (ListAlbumsResponse);
   rpc SetCover(SetCoverRequest) returns (SetCoverResponse);
   rpc DeletePhoto(DeletePhotoRequest) returns (DeletePhotoResponse);
   rpc ListPhotos(ListPhotosRequest) returns (ListPhotosResponse);
   rpc CreateUpload(CreateUploadRequest) returns (CreateUploadResponse);
   rpc CompleteUpload(CompleteUploadRequest) returns (CompleteUploadResponse);
+  rpc GetDirectPhoto(GetDirectPhotoRequest) returns (GetDirectPhotoResponse);
+  rpc GetGroupPhoto(GetGroupPhotoRequest) returns (GetGroupPhotoResponse);
 }
 
-message CreateUploadRequest { string group_id = 1; string filename = 2; int64 size_bytes = 3; string content_type = 4; optional string album_id = 5; }
+message CreateUploadRequest { string group_id = 1; string filename = 2; int64 size_bytes = 3; string content_type = 4; optional string album_id = 5; optional string peer_id = 6; }
 message CreateUploadResponse { string upload_id = 1; string upload_url = 2; }
 message CompleteUploadRequest { string upload_id = 1; }
 message CompleteUploadResponse { string asset_id = 1; }
 
 message CreateAlbumRequest { string group_id = 1; string name = 2; }
 message CreateAlbumResponse { string album_id = 1; }
+message ListAlbumsRequest { string group_id = 1; string cursor = 2; }
+message Album { string album_id = 1; string name = 2; uint32 photo_count = 3; }
+message ListAlbumsResponse { repeated Album albums = 1; string cursor = 2; }
 message SetCoverRequest { string album_id = 1; string asset_id = 2; }
 message SetCoverResponse { string album_id = 1; }
 message DeletePhotoRequest { string asset_id = 1; }
 message DeletePhotoResponse { string asset_id = 1; }
 message ListPhotosRequest { string group_id = 1; optional string album_id = 2; string cursor = 3; }
-message Photo { string asset_id = 1; string url = 2; string thumbnail = 3; string album_id = 4; bool is_cover = 5; }
+message Photo { string asset_id = 1; string url = 2; string thumbnail = 3; string album_id = 4; bool is_cover = 5; string content_type = 6; bool can_delete = 7; }
 message ListPhotosResponse { repeated Photo photos = 1; string cursor = 2; }
+message GetDirectPhotoRequest { string peer_id = 1; string asset_id = 2; }
+message GetDirectPhotoResponse { Photo photo = 1; }
+message GetGroupPhotoRequest { string group_id = 1; string asset_id = 2; }
+message GetGroupPhotoResponse { Photo photo = 1; }

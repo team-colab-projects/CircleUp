@@ -53,7 +53,6 @@ export function LocationScreen({
   const [pins, setPins] = useState<MapPin[]>([]);
   const [activeSession, setActiveSession] = useState<SharingSession>();
   const [durationSeconds, setDurationSeconds] = useState(3600);
-  const [pinLabel, setPinLabel] = useState('');
   const [pinLat, setPinLat] = useState('13.0827');
   const [pinLng, setPinLng] = useState('80.2707');
   const [fitAllSignal, setFitAllSignal] = useState(0);
@@ -224,8 +223,8 @@ export function LocationScreen({
     if (!groupId || pending || !featureEnabled) return;
     const latitude = Number(pinLat);
     const longitude = Number(pinLng);
-    if (!pinLabel.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      setError('Enter a valid pin label and coordinates.');
+    if (!pinLat.trim() || !pinLng.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      setError('Enter valid coordinates or use GPS.');
       return;
     }
     setPending(true);
@@ -235,14 +234,13 @@ export function LocationScreen({
       await locationClient.createMapPin(
         {
           groupId,
-          label: pinLabel.trim(),
+          label: 'Dropped pin',
           latitude,
           longitude,
           expiresAt: toTimestamp(Date.now() + 3600 * 1000),
         },
         { headers: authHeaders },
       );
-      setPinLabel('');
       setNotice('Expiring pin dropped.');
       await loadState();
     } catch (reason) {
@@ -392,15 +390,6 @@ export function LocationScreen({
             <Text style={styles.secondaryButtonText}>Use GPS</Text>
           </Pressable>
         </View>
-        <TextInput
-          accessibilityLabel="Pin label"
-          style={styles.input}
-          value={pinLabel}
-          onChangeText={setPinLabel}
-          placeholder="Meet at Gate 2"
-          placeholderTextColor={mobileColors.secondary}
-          maxLength={120}
-        />
         <View style={styles.row}>
           <TextInput
             accessibilityLabel="Latitude"
@@ -419,9 +408,9 @@ export function LocationScreen({
         </View>
         <Pressable
           accessibilityRole="button"
-          disabled={pending || !groupId || !featureEnabled || !pinLabel.trim()}
+          disabled={pending || !groupId || !featureEnabled}
           onPress={() => void handleCreatePin()}
-          style={[styles.button, (pending || !groupId || !featureEnabled || !pinLabel.trim()) && styles.buttonDisabled]}
+          style={[styles.button, (pending || !groupId || !featureEnabled) && styles.buttonDisabled]}
         >
           <Text style={styles.buttonText}>Drop pin (1h)</Text>
         </Pressable>

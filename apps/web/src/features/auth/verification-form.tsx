@@ -33,6 +33,7 @@ export function VerificationForm({ token }: { token?: string }) {
       <p role="status" className={styles.success}>{token ? 'Your account is active.' : 'If your account needs verification, check your inbox for a link.'}</p>
       {token ? <Link href="/login" replace className={styles.button}>Sign in</Link> : <a href="/login" className={styles.textLink}>Return to sign in</a>}
     </> : <>
+      {token && <a className={styles.textLink} href={'circleup://verify-email?token=' + encodeURIComponent(token)}>Open in the CircleUp app</a>}
       <form onSubmit={submit} className={styles.form}>
         {!token && <label>Email<input type="email" name="email" autoComplete="email" required maxLength={254} /></label>}
         {error && <p role="alert" className={styles.error}>{error}</p>}

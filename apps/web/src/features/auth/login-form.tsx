@@ -2,27 +2,19 @@
 
 import { useEffect, useState, type FormEvent } from 'react';
 import { Code, ConnectError } from '@connectrpc/connect';
-import {
-  browserSessionClient,
-  groupsClient,
-  identityClient,
-  notificationsClient,
-} from './grpc';
+import { browserSessionClient } from './grpc';
 import { AuthLayout } from './auth-layout';
 import styles from './signup-form.module.css';
 import brandStyles from '../../components/brand.module.css';
 import { LoadingMark } from '../../components/brand';
-import {
-  MemberWorkspace,
-  type PreloadedWebWorkspaceData,
-} from '../../components/member-workspace';
+import { MemberWorkspace } from '../../components/member-workspace';
 
 let renewal: Promise<boolean> | undefined;
 function renewSession(): Promise<boolean> {
   if (!renewal) {
     const refresh = async () => {
       try {
-        return (await browserSessionClient.renew({})).signedIn;
+        return (await browserSessionClient.renew({}, { timeoutMs: 10_000 })).signedIn;
       } catch (error) {
         if (ConnectError.from(error).code === Code.Unauthenticated) return false;
         throw new Error('Unable to restore your session. Sign in again.');
@@ -39,55 +31,18 @@ function renewSession(): Promise<boolean> {
   return renewal;
 }
 
-async function preloadWorkspace(): Promise<PreloadedWebWorkspaceData> {
-  const [meRes, groupsRes, socialRes, unreadRes] = await Promise.allSettled([
-    identityClient.getMe({}),
-    groupsClient.listMyGroups({ page: { limit: 50 } }),
-    groupsClient.listSocialOverview({}),
-    notificationsClient.getUnreadCount({}),
-  ]);
-  return {
-    userId: meRes.status === 'fulfilled' ? meRes.value.userId : '',
-    userName:
-      meRes.status === 'fulfilled' && (meRes.value.displayName?.trim() || meRes.value.email)
-        ? meRes.value.displayName?.trim() || meRes.value.email
-        : 'You',
-    groups: groupsRes.status === 'fulfilled' ? [...groupsRes.value.groups] : [],
-    social:
-      socialRes.status === 'fulfilled'
-        ? {
-            friends: [...socialRes.value.friends],
-            incoming: [...socialRes.value.incoming],
-            outgoing: [...socialRes.value.outgoing],
-          }
-        : { friends: [], incoming: [], outgoing: [] },
-    unreadCount: unreadRes.status === 'fulfilled' ? unreadRes.value.unreadCount : 0,
-  };
-}
-
 export function LoginForm() {
   const [booting, setBooting] = useState(true);
-  const [bootStatus, setBootStatus] = useState('Checking session…');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [signedIn, setSignedIn] = useState(false);
   const [email, setEmail] = useState('');
-  const [initialData, setInitialData] = useState<PreloadedWebWorkspaceData>();
 
   useEffect(() => {
     let mounted = true;
     renewSession()
-      .then(async active => {
-        if (!mounted) return;
-        if (active) {
-          setBootStatus('Loading your circles…');
-          const data = await preloadWorkspace();
-          if (!mounted) return;
-          setInitialData(data);
-          setSignedIn(true);
-        } else {
-          setSignedIn(false);
-        }
+      .then(active => {
+        if (mounted) setSignedIn(active);
       })
       .catch(err => {
         if (mounted) {
@@ -117,10 +72,6 @@ export function LoginForm() {
       });
       setEmail(address);
       form.reset();
-      setBootStatus('Loading your circles…');
-      setBooting(true);
-      const preloaded = await preloadWorkspace();
-      setInitialData(preloaded);
       setSignedIn(true);
     } catch (err) {
       setError(
@@ -141,7 +92,7 @@ export function LoginForm() {
       <div className={brandStyles.splashScreen}>
         <LoadingMark size={118} />
         <div className={brandStyles.splashTitle}>CircleUp</div>
-        <div className={brandStyles.splashStatus}>{bootStatus}</div>
+        <div className={brandStyles.splashStatus}>Checking session…</div>
       </div>
     );
   }
@@ -150,10 +101,8 @@ export function LoginForm() {
     return (
       <MemberWorkspace
         email={email}
-        initialData={initialData}
         onSignOut={() => {
           setSignedIn(false);
-          setInitialData(undefined);
           setEmail('');
         }}
       />

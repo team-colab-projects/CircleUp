@@ -12,7 +12,7 @@ import { identityClient } from './grpc';
 import { mobileColors } from '../mobile-styles';
 import { BrandMark, KeyboardSafeContainer } from '../../components/discord-ui';
 
-export function SignupScreen() {
+export function SignupScreen({ onVerify }: { onVerify: (email: string) => void }) {
   const [displayName, setDisplayName] = useState('');
   const [email, setEmail] = useState('');
   const [dateOfBirth, setDateOfBirth] = useState('');
@@ -66,6 +66,9 @@ export function SignupScreen() {
                 <Text accessibilityLiveRegion="polite" style={styles.noticeText}>
                   Your account is pending email verification. Check your inbox to activate it.
                 </Text>
+                <Pressable accessibilityRole="button" style={[styles.button, { marginTop: 12 }]} onPress={() => onVerify(email.trim())}>
+                  <Text style={styles.buttonText}>Verify email</Text>
+                </Pressable>
               </View>
             ) : (
               <>

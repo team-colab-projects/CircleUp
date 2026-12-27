@@ -24,11 +24,13 @@ export function ResetPasswordForm({ token }: { token?: string }) {
     finally { setPending(false); }
   }
   return <AuthLayout title={token ? 'Choose a new password' : 'Reset your password'}>
-    {complete ? <p role="status" className={styles.success}>{token ? 'Password updated. You can now sign in.' : 'If an account exists for that email, you will receive a reset link.'}</p> : <form className={styles.form} onSubmit={submit}>
+    {complete ? <p role="status" className={styles.success}>{token ? 'Password updated. You can now sign in.' : 'If an account exists for that email, you will receive a reset link.'}</p> : <>
+      {token && <a className={styles.textLink} href={'circleup://reset-password?token=' + encodeURIComponent(token)}>Open in the CircleUp app</a>}
+      <form className={styles.form} onSubmit={submit}>
       {token ? <><label>New password<input name="password" type="password" autoComplete="new-password" required minLength={6} maxLength={256} /><small>Use at least 6 characters.</small></label><label>Confirm password<input name="confirmPassword" type="password" autoComplete="new-password" required /></label></> : <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254} /></label>}
       {error && <p role="alert" className={styles.error}>{error}</p>}
       <button className={styles.button} disabled={pending}>{pending ? 'Please wait…' : token ? 'Reset password' : 'Send reset link'}</button>
-    </form>}
+    </form></>}
     <p className={styles.footer}><a href="/login">Back to sign in</a></p>
     {token && !complete && <p className={styles.footer}><a href="/reset-password">Request a new link</a></p>}
   </AuthLayout>;

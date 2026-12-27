@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Modal, SafeAreaView, StyleSheet, Text, View } from 'react-native';
 import { CallStatus, type CallType } from '@circleup/generated/web/calls/v1/calls_pb';
 import { DiscordIconButton } from '../../components/discord-ui';
@@ -24,8 +24,12 @@ export function DirectCallLayer({ accessToken, userId, friends, enabled, groupCa
   const [active, setActive] = useState(false);
   const [busy, setBusy] = useState(false);
 
+  const callFriends = useRef(friends);
+  callFriends.current = friends;
+  const hasFriends = friends.length > 0;
+
   useEffect(() => {
-    if (!enabled || !userId || target || groupCallActive || !friends.length) {
+    if (!enabled || !userId || target || groupCallActive || !hasFriends) {
       setIncoming(undefined);
       return;
     }
@@ -38,8 +42,8 @@ export function DirectCallLayer({ accessToken, userId, friends, enabled, groupCa
         });
         if (controller.signal.aborted) return;
         const call = result.calls.find(item => item.status === CallStatus.PENDING && item.directRecipientId === userId &&
-          !dismissed.includes(item.callId) && friends.some(friend => friend.userId === item.createdById));
-        const caller = call && friends.find(friend => friend.userId === call.createdById);
+          !dismissed.includes(item.callId) && callFriends.current.some(friend => friend.userId === item.createdById));
+        const caller = call && callFriends.current.find(friend => friend.userId === call.createdById);
         setIncoming(call && caller ? {
           callId: call.callId, groupId: '', peerId: caller.userId, callerLabel: caller.displayName, type: call.type,
         } : undefined);
@@ -51,7 +55,7 @@ export function DirectCallLayer({ accessToken, userId, friends, enabled, groupCa
     }
     void poll();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [accessToken, userId, friends, enabled, target, groupCallActive, dismissed]);
+  }, [accessToken, userId, hasFriends, enabled, target, groupCallActive, dismissed]);
 
   function hide(call: MobileIncomingCall) {
     setDismissed(previous => [...previous.slice(-31), call.callId]);

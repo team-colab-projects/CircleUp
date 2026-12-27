@@ -74,7 +74,6 @@ export function LocationPanel({
   const [pins, setPins] = useState<MapPin[]>([]);
   const [activeSession, setActiveSession] = useState<SharingSession>();
   const [durationSeconds, setDurationSeconds] = useState(3600);
-  const [pinLabel, setPinLabel] = useState('');
   const [pinLat, setPinLat] = useState('13.0827');
   const [pinLng, setPinLng] = useState('80.2707');
   const [pinDurationSeconds, setPinDurationSeconds] = useState(3600);
@@ -221,8 +220,8 @@ export function LocationPanel({
     if (!groupId || pending) return;
     const latitude = Number(pinLat);
     const longitude = Number(pinLng);
-    if (!pinLabel.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
-      setError('Enter a valid pin label and coordinates.');
+    if (!pinLat.trim() || !pinLng.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+      setError('Enter valid coordinates or use GPS.');
       return;
     }
     setPending(true);
@@ -231,12 +230,11 @@ export function LocationPanel({
     try {
       await locationClient.createMapPin({
         groupId,
-        label: pinLabel.trim(),
+        label: 'Dropped pin',
         latitude,
         longitude,
         expiresAt: toTimestamp(Date.now() + pinDurationSeconds * 1000),
       });
-      setPinLabel('');
       setNotice('Expiring pin dropped on the group map.');
       await loadState();
     } catch (reason) {
@@ -378,17 +376,6 @@ export function LocationPanel({
               </button>
             </div>
             <form className={styles.form} onSubmit={e => void handleCreatePin(e)}>
-              <label className={styles.field}>
-                Label
-                <input
-                  className={styles.input}
-                  value={pinLabel}
-                  onChange={e => setPinLabel(e.target.value)}
-                  placeholder="Meet at Gate 2"
-                  maxLength={120}
-                  required
-                />
-              </label>
               <div className={styles.row}>
                 <input className={styles.input} value={pinLat} onChange={e => setPinLat(e.target.value)} aria-label="Latitude" style={{ flex: 1 }} />
                 <input className={styles.input} value={pinLng} onChange={e => setPinLng(e.target.value)} aria-label="Longitude" style={{ flex: 1 }} />

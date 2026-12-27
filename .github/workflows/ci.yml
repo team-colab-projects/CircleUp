@@ -1,4 +1,3 @@
-
 name: CircleUp CI
 
 on:
@@ -21,73 +20,147 @@ env:
   NODE_VERSION: "24"
 
 jobs:
+
+  # --------------------------------
+  # 1. PROTOBUF LINT
+  # --------------------------------
   proto-lint:
     name: Protobuf Lint
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
 
       - name: Run protobuf lint
         run: pnpm proto:lint
 
+  # --------------------------------
+  # 2. DATABASE SCHEMA VALIDATION
+  # --------------------------------
   database-validation:
     name: Database Schema Validation
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
 
       - name: Validate Prisma schemas
         run: pnpm db:validate
         env:
-          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/circleup
+          DATABASE_URL: postgresql://circleup_root:circleup_dev@localhost:5432/postgres
 
+  # --------------------------------
+  # 3. DATABASE MIGRATION TESTING
+  # --------------------------------
+  migration-validation:
+    name: Database Migration Testing
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgis/postgis:16-3.5
+        env:
+          POSTGRES_USER: circleup_root
+          POSTGRES_PASSWORD: circleup_dev
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U circleup_root -d postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Initialize service databases
+        run: |
+          PGPASSWORD=circleup_dev psql \
+            -h localhost -U circleup_root -d postgres \
+            -v ON_ERROR_STOP=1 \
+            -f infra/postgres/init.sql
+
+      - name: Apply Core migrations
+        run: pnpm --filter @circleup/core db:migrate
+        env:
+          DATABASE_URL: postgresql://core_app:core_dev@localhost:5432/core_db
+
+      - name: Apply Calls migrations
+        run: pnpm --filter @circleup/calls db:migrate
+        env:
+          DATABASE_URL: postgresql://calls_app:calls_dev@localhost:5432/calls_db
+
+      - name: Apply Events migrations
+        run: pnpm --filter @circleup/events db:migrate
+        env:
+          DATABASE_URL: postgresql://events_app:events_dev@localhost:5432/events_db
+
+      - name: Apply Expenses migrations
+        run: pnpm --filter @circleup/expenses db:migrate
+        env:
+          DATABASE_URL: postgresql://expenses_app:expenses_dev@localhost:5432/expenses_db
+
+      - name: Apply Location migrations
+        run: pnpm --filter @circleup/location db:migrate
+        env:
+          DATABASE_URL: postgresql://location_app:location_dev@localhost:5432/location_db
+
+      - name: Apply Media migrations
+        run: pnpm --filter @circleup/media db:migrate
+        env:
+          DATABASE_URL: postgresql://media_app:media_dev@localhost:5432/media_db
+
+      - name: Apply Notifications migrations
+        run: pnpm --filter @circleup/notifications db:migrate
+        env:
+          DATABASE_URL: postgresql://notifications_app:notifications_dev@localhost:5432/notifications_db
+
+  # --------------------------------
+  # 4. TYPESCRIPT TYPECHECK
+  # --------------------------------
   typecheck:
     name: TypeScript Typecheck
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
 
       - name: Generate Prisma clients
         run: pnpm -r --filter "./services/*" db:generate
@@ -95,51 +168,49 @@ jobs:
       - name: Run typecheck
         run: pnpm typecheck
 
+  # --------------------------------
+  # 5. BUILD VERIFICATION
+  # --------------------------------
   build:
     name: Build Verification
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
 
       - name: Generate Prisma clients
         run: pnpm -r --filter "./services/*" db:generate
 
-      - name: Build all applications and services
+      - name: Build applications and services
         run: pnpm build
 
+  # --------------------------------
+  # 6. AUTOMATED UNIT TESTS
+  # --------------------------------
   tests:
     name: Automated Tests
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+      - uses: pnpm/action-setup@v4
 
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: ${{ env.NODE_VERSION }}
           cache: pnpm
 
-      - name: Install dependencies
-        run: pnpm install --frozen-lockfile
+      - run: pnpm install --frozen-lockfile
 
       - name: Generate Prisma clients
         run: pnpm -r --filter "./services/*" db:generate
@@ -149,3 +220,74 @@ jobs:
 
       - name: Run automated tests
         run: pnpm -r --no-bail --if-present test
+
+  # --------------------------------
+  # 7. DOCKER COMPOSE VALIDATION
+  # --------------------------------
+  docker-compose-validation:
+    name: Docker Compose Validation
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate Docker Compose
+        run: docker compose config --quiet
+
+  # --------------------------------
+  # 8. DEPENDENCY SECURITY SCAN
+  # --------------------------------
+  dependency-security:
+    name: Dependency Security Audit
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - name: Audit dependencies
+        run: pnpm audit --prod
+
+  # --------------------------------
+  # 9. SECRET SCANNING
+  # --------------------------------
+  secret-scanning:
+    name: Secret Scanning
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Scan repository for secrets
+        uses: gitleaks/gitleaks-action@v2
+
+  # --------------------------------
+  # 10. SOURCE SECURITY SCANNING
+  # --------------------------------
+  source-security:
+    name: Source Security Scan
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Trivy filesystem scan
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,secret,misconfig
+          severity: CRITICAL,HIGH
+          ignore-unfixed: true
+          exit-code: "1"
+          format: table

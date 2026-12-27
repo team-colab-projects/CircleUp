@@ -1,10 +1,9 @@
 'use client';
 import { activitySectionForNotification, type ActivitySection } from '@circleup/circles';
 
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import {
-  DevicePlatform,
   type NotificationItem,
 } from '@circleup/generated/web/notifications/v1/notifications_pb';
 import { notificationsClient } from '../auth/grpc';
@@ -41,7 +40,6 @@ export function NotificationsPanel({
 }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [deviceTokenInput, setDeviceTokenInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -98,26 +96,6 @@ export function NotificationsPanel({
     }
   }
 
-  async function handleRegisterPush(event: FormEvent) {
-    event.preventDefault();
-    if (!deviceTokenInput.trim() || pending) return;
-    setPending(true);
-    setError('');
-    setNotice('');
-    try {
-      await notificationsClient.registerDeviceToken({
-        token: deviceTokenInput.trim(),
-        platform: DevicePlatform.WEB,
-      });
-      setDeviceTokenInput('');
-      setNotice('Web push token registered.');
-    } catch (reason) {
-      setError(ConnectError.from(reason).rawMessage);
-    } finally {
-      setPending(false);
-    }
-  }
-
   return (
     <div className={styles.wrap}>
       <div className={styles.container}>
@@ -142,27 +120,6 @@ export function NotificationsPanel({
 
         {error && <p className={styles.error} role="alert">{error}</p>}
         {notice && <p className={styles.notice} role="status">{notice}</p>}
-
-        <section className={styles.card}>
-          <h2 className={styles.cardTitle}>Browser push registration</h2>
-          <form className={styles.row} onSubmit={e => void handleRegisterPush(e)}>
-            <input
-              className={styles.input}
-              style={{ flex: 1, minWidth: 220 }}
-              value={deviceTokenInput}
-              onChange={e => setDeviceTokenInput(e.target.value)}
-              placeholder="Paste FCM web registration token"
-              aria-label="FCM web token"
-            />
-            <button
-              type="submit"
-              className={styles.primaryBtn}
-              disabled={pending || !deviceTokenInput.trim()}
-            >
-              Register device
-            </button>
-          </form>
-        </section>
 
         <section className={styles.card}>
           <h2 className={styles.cardTitle}>Inbox</h2>

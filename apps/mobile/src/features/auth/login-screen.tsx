@@ -9,58 +9,26 @@ import {
   TextInput,
   View,
   AppState,
+  BackHandler,
+  Linking,
 } from 'react-native';
+import { RecoveryScreen, readRecoveryLink, type RecoveryMode } from './recovery-screen';
 import { SignupScreen } from './signup-screen';
 import { restoreSession, saveSession, revokeSession } from './session';
-import {
-  groupsClient,
-  identityClient,
-  loginClient,
-  notificationsClient,
-  verificationClient,
-} from './grpc';
-import { WorkspaceHub, type PreloadedWorkspaceData } from '../workspace-hub';
+import { loginClient } from './grpc';
+import { WorkspaceHub } from '../workspace-hub';
 import { mobileColors } from '../mobile-styles';
 import { BrandMark, KeyboardSafeContainer } from '../../components/discord-ui';
-
-async function preloadWorkspace(accessToken: string): Promise<PreloadedWorkspaceData> {
-  const headers = { Authorization: `Bearer ${accessToken}` };
-  const [meRes, groupsRes, socialRes, unreadRes] = await Promise.allSettled([
-    identityClient.getMe({}, { headers }),
-    groupsClient.listMyGroups({ page: { limit: 50 } }, { headers }),
-    groupsClient.listSocialOverview({}, { headers }),
-    notificationsClient.getUnreadCount({}, { headers }),
-  ]);
-  return {
-    userId: meRes.status === 'fulfilled' ? meRes.value.userId : '',
-    userName:
-      meRes.status === 'fulfilled' && meRes.value.displayName?.trim()
-        ? meRes.value.displayName.trim()
-        : 'You',
-    groups: groupsRes.status === 'fulfilled' ? [...groupsRes.value.groups] : [],
-    social:
-      socialRes.status === 'fulfilled'
-        ? {
-            friends: [...socialRes.value.friends],
-            incoming: [...socialRes.value.incoming],
-            outgoing: [...socialRes.value.outgoing],
-          }
-        : { friends: [], incoming: [], outgoing: [] },
-    unreadCount: unreadRes.status === 'fulfilled' ? unreadRes.value.unreadCount : 0,
-  };
-}
 
 export function LoginScreen() {
   const [signup, setSignup] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [booting, setBooting] = useState(true);
-  const [bootStatus, setBootStatus] = useState('Checking session…');
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
-  const [resetMessage, setResetMessage] = useState('');
+  const [recovery, setRecovery] = useState<{ mode: RecoveryMode; token?: string }>();
   const [accessToken, setAccessToken] = useState<string>();
-  const [initialData, setInitialData] = useState<PreloadedWorkspaceData>();
   const busy = useRef(false);
   const mountedRef = useRef(true);
 
@@ -74,21 +42,15 @@ export function LoginScreen() {
         const session = await restoreSession();
         if (!mountedRef.current) return;
         if (session?.accessToken) {
-          if (initial) setBootStatus('Loading your circles…');
-          const preloaded = initial ? await preloadWorkspace(session.accessToken) : undefined;
-          if (!mountedRef.current) return;
-          if (preloaded) setInitialData(preloaded);
           setAccessToken(session.accessToken);
           setError('');
         } else {
           setAccessToken(undefined);
-          setInitialData(undefined);
           setError('');
         }
       } catch {
         if (mountedRef.current) {
           setAccessToken(undefined);
-          setInitialData(undefined);
           if (!initial) setError('Unable to restore your session. Sign in again.');
         }
       } finally {
@@ -122,11 +84,7 @@ export function LoginScreen() {
       const result = await loginClient.login({ email, password });
       const session = await saveSession(result);
       setPassword('');
-      setBootStatus('Loading your circles…');
-      setBooting(true);
-      const preloaded = await preloadWorkspace(session.accessToken);
       if (mountedRef.current) {
-        setInitialData(preloaded);
         setAccessToken(session.accessToken);
       }
     } catch (err) {
@@ -150,7 +108,6 @@ export function LoginScreen() {
     try {
       await revokeSession();
       setAccessToken(undefined);
-      setInitialData(undefined);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to sign out. Try again.');
     } finally {
@@ -159,33 +116,47 @@ export function LoginScreen() {
     }
   }
 
-  async function requestReset() {
-    if (busy.current) return;
-    if (!email.trim()) {
-      setError('Enter your email address first.');
-      return;
-    }
-    busy.current = true;
-    setPending(true);
-    setError('');
-    setResetMessage('');
-    try {
-      await verificationClient.requestPasswordReset({ email: email.trim() });
-      setResetMessage('If an account exists, a password reset link will be sent to your email.');
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Unable to send reset link.');
-    } finally {
-      busy.current = false;
-      setPending(false);
-    }
-  }
+  useEffect(() => {
+    const open = (url: string) => {
+      const next = readRecoveryLink(url);
+      if (next) setRecovery(next);
+    };
+    let mounted = true;
+    void Linking.getInitialURL().then(url => {
+      if (mounted && url) open(url);
+    }).catch(() => undefined);
+    const subscription = Linking.addEventListener('url', ({ url }) => open(url));
+    return () => {
+      mounted = false;
+      subscription.remove();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!recovery && !signup) return;
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (recovery) setRecovery(undefined);
+      else setSignup(false);
+      return true;
+    });
+    return () => subscription.remove();
+  }, [recovery, signup]);
 
   if (booting) {
     return (
       <SafeAreaView style={styles.splash}>
         <BrandMark size={118} color={mobileColors.ink} animated />
         <Text style={styles.splashTitle}>CircleUp</Text>
-        <Text style={styles.splashStatus}>{bootStatus}</Text>
+        <Text style={styles.splashStatus}>Checking session…</Text>
+      </SafeAreaView>
+    );
+  }
+
+  if (recovery) {
+    return (
+      <SafeAreaView style={styles.safe}>
+        <RecoveryScreen key={recovery.token || recovery.mode} mode={recovery.mode}
+          initialEmail={email} initialToken={recovery.token} onBack={() => setRecovery(undefined)} />
       </SafeAreaView>
     );
   }
@@ -204,7 +175,6 @@ export function LoginScreen() {
           <WorkspaceHub
             accessToken={accessToken}
             pending={pending}
-            initialData={initialData}
             onSignOut={() => void signOut()}
           />
         </KeyboardSafeContainer>
@@ -223,7 +193,11 @@ export function LoginScreen() {
           <Feather name="arrow-left" size={18} color={mobileColors.link} />
           <Text style={styles.backText}>Back to sign in</Text>
         </Pressable>
-        <SignupScreen />
+        <SignupScreen onVerify={address => {
+          setEmail(address);
+          setSignup(false);
+          setRecovery({ mode: 'verify-email' });
+        }} />
       </SafeAreaView>
     );
   }
@@ -274,14 +248,16 @@ export function LoginScreen() {
               onChangeText={setPassword}
             />
 
-            <Pressable
-              accessibilityRole="button"
-              disabled={pending}
-              onPress={requestReset}
-              style={styles.forgotBtn}
-            >
-              <Text style={styles.linkText}>Forgot your password?</Text>
-            </Pressable>
+            <View style={styles.recoveryLinks}>
+              <Pressable accessibilityRole="button" disabled={pending}
+                onPress={() => setRecovery({ mode: 'reset-password' })} style={styles.recoveryLink}>
+                <Text style={styles.linkText}>Forgot password?</Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" disabled={pending}
+                onPress={() => setRecovery({ mode: 'verify-email' })} style={styles.recoveryLink}>
+                <Text style={styles.linkText}>Verify email</Text>
+              </Pressable>
+            </View>
 
             {!!error && (
               <View style={styles.errorBox}>
@@ -291,14 +267,6 @@ export function LoginScreen() {
                   style={styles.errorText}
                 >
                   {error}
-                </Text>
-              </View>
-            )}
-
-            {!!resetMessage && (
-              <View style={styles.noticeBox}>
-                <Text accessibilityLiveRegion="polite" style={styles.noticeText}>
-                  {resetMessage}
                 </Text>
               </View>
             )}
@@ -410,7 +378,8 @@ const styles = StyleSheet.create({
     backgroundColor: mobileColors.input,
     marginBottom: 14,
   },
-  forgotBtn: { alignSelf: 'flex-start', marginTop: -6, marginBottom: 14, paddingVertical: 4 },
+  recoveryLinks: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', marginTop: -8, marginBottom: 8 },
+  recoveryLink: { minHeight: 44, justifyContent: 'center' },
   linkText: { color: mobileColors.link, fontSize: 13, fontWeight: '600' },
   errorBox: {
     padding: 10,
@@ -421,15 +390,6 @@ const styles = StyleSheet.create({
     marginBottom: 14,
   },
   errorText: { color: mobileColors.danger, fontSize: 13 },
-  noticeBox: {
-    padding: 10,
-    borderRadius: 8,
-    backgroundColor: 'rgba(88, 101, 242, 0.14)',
-    borderWidth: 1,
-    borderColor: 'rgba(88, 101, 242, 0.45)',
-    marginBottom: 14,
-  },
-  noticeText: { color: mobileColors.ink, fontSize: 13 },
   button: {
     backgroundColor: mobileColors.primary,
     borderRadius: 10,

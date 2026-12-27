@@ -104,40 +104,26 @@ function shortTime(iso?: string): string {
   return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 }
 
-export interface PreloadedWorkspaceData {
-  userId: string;
-  userName: string;
-  groups: GroupSummary[];
-  social: SocialSnapshot;
-  unreadCount: number;
-}
-
 export function WorkspaceHub({
   accessToken,
   pending,
-  initialData,
   onSignOut,
 }: {
   accessToken: string;
   pending: boolean;
-  initialData?: PreloadedWorkspaceData;
   onSignOut: () => void;
 }) {
   const [tab, setTab] = useState<NavTab>('groups');
-  const [selectedGroupId, setSelectedGroupId] = useState(
-    () => initialData?.groups[0]?.groupId ?? '',
-  );
-  const [selectedGroupName, setSelectedGroupName] = useState(
-    () => initialData?.groups[0]?.name ?? '',
-  );
-  const [groups, setGroups] = useState<GroupSummary[]>(() => initialData?.groups ?? []);
+  const [selectedGroupId, setSelectedGroupId] = useState('');
+  const [selectedGroupName, setSelectedGroupName] = useState('');
+  const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [activitySection, setActivitySection] = useState<ActivitySection>('Events');
   const [drawerOpen, setDrawerOpen] = useState(true);
   const [menuScope, setMenuScope] = useState<'home' | 'group'>('home');
   const [search, setSearch] = useState('');
-  const [unreadCount, setUnreadCount] = useState(() => initialData?.unreadCount ?? 0);
-  const [userName, setUserName] = useState(() => initialData?.userName || 'You');
-  const [currentUserId, setCurrentUserId] = useState(() => initialData?.userId ?? '');
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [userName, setUserName] = useState('You');
+  const [currentUserId, setCurrentUserId] = useState('');
   const [incomingCall, setIncomingCall] = useState<MobileIncomingCall>();
   const [autoJoinCallId, setAutoJoinCallId] = useState<string>();
   const [voiceJoinRequestId, setVoiceJoinRequestId] = useState(0);
@@ -151,14 +137,10 @@ export function WorkspaceHub({
   const [directCall, setDirectCall] = useState<DirectCallTarget>();
 
   // Social / friends / DMs state
-  const [social, setSocial] = useState<SocialSnapshot>(
-    () =>
-      initialData?.social ?? {
-        friends: [],
-        incoming: [],
-        outgoing: [],
-      },
-  );
+  const [socialError, setSocialError] = useState(false);
+  const [social, setSocial] = useState<SocialSnapshot>({
+    friends: [], incoming: [], outgoing: [],
+  });
   const [activeDm, setActiveDm] = useState<{ peerId: string; peerName: string }>();
   const [profileTarget, setProfileTarget] = useState<ProfileTarget>();
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -308,6 +290,7 @@ export function WorkspaceHub({
           { headers: { Authorization: `Bearer ${accessToken}` }, signal },
         );
         if (!signal?.aborted) {
+          setSocialError(false);
           setSocial({
             friends: [...res.friends],
             incoming: [...res.incoming],
@@ -315,7 +298,7 @@ export function WorkspaceHub({
           });
         }
       } catch {
-        // Ignore transient offline/migration errors in background refresh.
+        if (!signal?.aborted) setSocialError(true);
       }
     },
     [accessToken],
@@ -869,6 +852,7 @@ export function WorkspaceHub({
                 <Text style={hubStyles.sectionTitle}>
                   DIRECT MESSAGES · {filteredFriends.length}
                 </Text>
+                {socialError && <Text accessibilityRole="alert" style={{ color: mobileColors.secondary }}>Friends and requests could not refresh. Retrying…</Text>}
                 {filteredFriends.map(f => {
                   const selected = tab === 'dm' && activeDm?.peerId === f.userId;
                   const preview = f.lastMessage

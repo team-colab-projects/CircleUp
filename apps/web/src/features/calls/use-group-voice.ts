@@ -89,25 +89,23 @@ export function useGroupVoice({
   activeCallRef.current = activeCall;
   const onDisconnectedRef = useRef(onDisconnectedToChat);
   onDisconnectedRef.current = onDisconnectedToChat;
-  const [localVideoEl, setLocalVideoEl] = useState<HTMLVideoElement | null>(null);
+  const localVideoRef = useRef<HTMLVideoElement | null>(null);
 
-  const syncLocalVideo = useCallback((el: HTMLVideoElement | null) => {
-    setLocalVideoEl(el);
-    if (el) el.srcObject = localStreamRef.current;
+  const syncLocalVideo = useCallback((element: HTMLVideoElement | null) => {
+    const previous = localVideoRef.current;
+    if (previous && previous !== element) previous.srcObject = null;
+    localVideoRef.current = element;
+    if (element) element.srcObject = localStreamRef.current;
   }, []);
-
-  useEffect(() => {
-    if (localVideoEl) localVideoEl.srcObject = localStreamRef.current;
-  }, [localVideoEl, localHasVideo, screenTrack, activeCall?.callId]);
 
   const stopLocalMedia = useCallback(() => {
     if (localStreamRef.current) {
       for (const track of localStreamRef.current.getTracks()) track.stop();
       localStreamRef.current = null;
     }
-    if (localVideoEl) localVideoEl.srcObject = null;
+    if (localVideoRef.current) localVideoRef.current.srcObject = null;
     setLocalHasVideo(false);
-  }, [localVideoEl]);
+  }, []);
 
   const disconnectRoom = useCallback(async () => {
     const existing = roomRef.current;
@@ -129,10 +127,11 @@ export function useGroupVoice({
   useEffect(() => {
     return () => {
       stopLocalMedia();
-      if (roomRef.current) {
-        roomRef.current.removeAllListeners();
-        void roomRef.current.disconnect();
-        roomRef.current = null;
+      const room = roomRef.current;
+      roomRef.current = null;
+      if (room) {
+        room.removeAllListeners();
+        void room.disconnect().catch(() => undefined);
       }
     };
   }, [stopLocalMedia]);
@@ -294,7 +293,7 @@ export function useGroupVoice({
           setCamEnabled(true);
           setLocalHasVideo(true);
         }
-        if (localVideoEl) localVideoEl.srcObject = combined;
+        if (localVideoRef.current) localVideoRef.current.srcObject = combined;
         return combined;
       } catch (reason) {
         const err = reason instanceof DOMException ? reason : undefined;
@@ -326,7 +325,7 @@ export function useGroupVoice({
         return null;
       }
     },
-    [localVideoEl],
+    [],
   );
 
   const connectLiveKit = useCallback(
@@ -415,12 +414,13 @@ export function useGroupVoice({
       setJoinError('');
       setMicNotice('');
       try {
-        await callsClient.leaveCall({ callId: current.callId });
-      } catch {
-        // Still clean up local session if server already closed the room.
-      } finally {
+        // Close the local peer before the server removes it from the room.
         await disconnectRoom();
         stopLocalMedia();
+        await callsClient.leaveCall({ callId: current.callId });
+      } catch {
+        // The server may already have closed the room.
+      } finally {
         setActiveCall(undefined);
         setConnectionState('idle');
         setMicEnabled(false);
@@ -470,13 +470,13 @@ export function useGroupVoice({
       try {
         // If connected to a different room, leave it cleanly first.
         if (current && (current.groupId !== targetGroupId || current.peerId !== peerId || (opts?.eventCallId && current.callId !== opts.eventCallId))) {
+          await disconnectRoom();
+          stopLocalMedia();
           try {
             await callsClient.leaveCall({ callId: current.callId });
           } catch {
-            // ignore
+            // The server may already have closed the previous room.
           }
-          await disconnectRoom();
-          stopLocalMedia();
           setActiveCall(undefined);
         }
 

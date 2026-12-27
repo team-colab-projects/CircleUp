@@ -44,14 +44,6 @@ import { groupInviteToken, previewMessageBody, type ActivitySection } from '@cir
 
 type WorkspaceView = NotificationTargetView | 'activity' | 'chat' | 'members' | 'dm';
 
-export interface PreloadedWebWorkspaceData {
-  userId: string;
-  userName: string;
-  groups: GroupSummary[];
-  social: WebSocialSnapshot;
-  unreadCount: number;
-}
-
 const paths = {
   profile: 'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
   compass: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20Zm4.24-14.24-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12Z',
@@ -63,6 +55,7 @@ const paths = {
   pin: 'M19 10c0 4-7 10-7 10S5 14 5 10a7 7 0 0 1 14 0Zm-7-2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
   speaker: 'M4 9h4l4-4v14l-4-4H4zm12 0q3 3 0 6m3-9q6 6 0 12',
   micOff: 'M2 2l20 20M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-2m14 0v2c0 .74-.12 1.46-.33 2.13M12 19v3M8 22h8',
+  phone: 'M8 3H4a1 1 0 0 0-1 1c0 9.4 7.6 17 17 17a1 1 0 0 0 1-1v-4l-5-2-2 2a13 13 0 0 1-6-6l2-2z',
   camera: 'M2 6h14v12H2zM22 8l-6 4 6 4V8Z',
   bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9Zm-4.27 13a2 2 0 0 1-3.46 0',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z',
@@ -131,38 +124,36 @@ const VIEW_TITLES: Record<WorkspaceView, string> = {
 
 export function MemberWorkspace({
   email,
-  initialData,
   onSignOut,
 }: {
   email: string;
-  initialData?: PreloadedWebWorkspaceData;
   onSignOut: () => void;
 }) {
   const [navigationOpen, setNavigationOpen] = useState(true);
   const [menuScope, setMenuScope] = useState<'home' | 'group'>('home');
   const [view, setView] = useState<WorkspaceView>('messages');
-  const [selectedGroupId, setSelectedGroupId] = useState(
-    () => initialData?.groups[0]?.groupId ?? '',
-  );
-  const [selectedGroupName, setSelectedGroupName] = useState(
-    () => initialData?.groups[0]?.name ?? '',
-  );
-  const [groups, setGroups] = useState<GroupSummary[]>(() => initialData?.groups ?? []);
+  const [selectedGroupId, setSelectedGroupId] = useState('');
+  const [selectedGroupName, setSelectedGroupName] = useState('');
+  const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [activitySection, setActivitySection] = useState<ActivitySection>('Events');
   const [search, setSearch] = useState('');
   const [profileOpen, setProfileOpen] = useState(false);
-  const [profileName, setProfileName] = useState(() => initialData?.userName || email || 'You');
-  const [currentUserId, setCurrentUserId] = useState(() => initialData?.userId ?? '');
-  const [unreadCount, setUnreadCount] = useState(() => initialData?.unreadCount ?? 0);
+  const [profileName, setProfileName] = useState(email || 'You');
+  const [currentUserId, setCurrentUserId] = useState('');
+  const [unreadCount, setUnreadCount] = useState(0);
   const [incomingCall, setIncomingCall] = useState<IncomingCallEvent>();
   const [directCall, setDirectCall] = useState<{ peerId: string; peerName: string; type: CallType }>();
   const dismissedCall = useRef('');
   const [lastEventCallId, setLastEventCallId] = useState<string>();
 
   // Social / DMs / Modals
-  const [social, setSocial] = useState<WebSocialSnapshot>(
-    () => initialData?.social ?? { friends: [], incoming: [], outgoing: [] },
-  );
+  const [socialError, setSocialError] = useState(false);
+  const [social, setSocial] = useState<WebSocialSnapshot>({
+    friends: [], incoming: [], outgoing: [],
+  });
+  const callFriends = useRef(social.friends);
+  callFriends.current = social.friends;
+  const hasFriends = social.friends.length > 0;
   const [activeDm, setActiveDm] = useState<{ peerId: string; peerName: string }>();
   const [profileTarget, setProfileTarget] = useState<WebProfileTarget>();
   const [inviteOpen, setInviteOpen] = useState(false);
@@ -278,7 +269,7 @@ export function MemberWorkspace({
   }
 
   useEffect(() => {
-    if (!callsEnabled || !currentUserId || voice.activeCall || voice.connectionState === 'connecting') {
+    if (!callsEnabled || !currentUserId || !hasFriends || voice.activeCall || voice.connectionState === 'connecting') {
       setIncomingCall(undefined);
       return;
     }
@@ -288,8 +279,12 @@ export function MemberWorkspace({
       try {
         const { calls } = await callsClient.listCalls({ directOnly: true, page: { limit: 25 } }, { signal: controller.signal });
         if (controller.signal.aborted) return;
-        const call = calls.find(row => row.status === CallStatus.PENDING && row.directRecipientId === currentUserId && row.callId !== dismissedCall.current);
-        const friend = social.friends.find(row => row.userId === call?.createdById);
+        const call = calls.find(row =>
+          row.status === CallStatus.PENDING &&
+          row.directRecipientId === currentUserId &&
+          row.callId !== dismissedCall.current &&
+          callFriends.current.some(friend => friend.userId === row.createdById));
+        const friend = callFriends.current.find(row => row.userId === call?.createdById);
         setIncomingCall(call && friend ? {
           callId: call.callId, groupId: '', groupName: 'Direct message', peerId: friend.userId,
           callerLabel: friend.displayName, type: call.type,
@@ -302,12 +297,13 @@ export function MemberWorkspace({
     }
     void pollIncoming();
     return () => { controller.abort(); clearTimeout(timer); };
-  }, [callsEnabled, currentUserId, social.friends, voice.activeCall, voice.connectionState]);
+  }, [callsEnabled, currentUserId, hasFriends, voice.activeCall, voice.connectionState]);
 
   const loadSocial = useCallback(async (signal?: AbortSignal) => {
     try {
       const res = await groupsClient.listSocialOverview({}, { signal });
       if (!signal?.aborted) {
+        setSocialError(false);
         setSocial({
           friends: [...res.friends],
           incoming: [...res.incoming],
@@ -315,7 +311,7 @@ export function MemberWorkspace({
         });
       }
     } catch {
-      // Ignore transient refresh error.
+      if (!signal?.aborted) setSocialError(true);
     }
   }, []);
 
@@ -334,28 +330,26 @@ export function MemberWorkspace({
 
   useEffect(() => {
     const controller = new AbortController();
-    if (!initialData) {
-      identityClient
-        .getMe({}, { signal: controller.signal })
-        .then(account => {
-          if (account.userId) setCurrentUserId(account.userId);
-          setProfileName(account.displayName || account.email);
-        })
-        .catch(() => undefined);
-      notificationsClient
-        .getUnreadCount({}, { signal: controller.signal })
-        .then(res => setUnreadCount(res.unreadCount))
-        .catch(() => undefined);
-      groupsClient
-        .listMyGroups({ page: { limit: 50 } }, { signal: controller.signal })
-        .then(res => {
-          setGroups(res.groups);
-          if (!selectedGroupId && res.groups[0]) {
-            selectGroup(res.groups[0].groupId, res.groups[0].name);
-          }
-        })
-        .catch(() => undefined);
-    }
+    identityClient
+      .getMe({}, { signal: controller.signal })
+      .then(account => {
+        if (account.userId) setCurrentUserId(account.userId);
+        setProfileName(account.displayName || account.email);
+      })
+      .catch(() => undefined);
+    notificationsClient
+      .getUnreadCount({}, { signal: controller.signal })
+      .then(res => setUnreadCount(res.unreadCount))
+      .catch(() => undefined);
+    groupsClient
+      .listMyGroups({ page: { limit: 50 } }, { signal: controller.signal })
+      .then(res => {
+        setGroups(res.groups);
+        if (!selectedGroupId && res.groups[0]) {
+          selectGroup(res.groups[0].groupId, res.groups[0].name);
+        }
+      })
+      .catch(() => undefined);
     void loadSocial(controller.signal);
     const timer = setInterval(() => void loadSocial(controller.signal), 15_000);
     return () => {
@@ -771,6 +765,7 @@ export function MemberWorkspace({
                 <h2 className={styles.railSection}>
                   DIRECT MESSAGES · {filteredFriends.length}
                 </h2>
+                {socialError && <p role="alert">Friends and requests could not refresh. Retrying…</p>}
                 {filteredFriends.map(f => {
                   const preview = f.lastMessage
                     ? (f.lastSenderId === currentUserId ? 'You: ' : '') + previewMessageBody(f.lastMessage)
@@ -1168,10 +1163,16 @@ export function MemberWorkspace({
                 }}>Back to message</button>
               )}
               {view === 'dm' && activeDm && callsEnabled && (
-                <>
-                  <button type="button" disabled={voice.busy} onClick={() => void openDirectCall(activeDm, CallType.AUDIO)}>Voice call</button>
-                  <button type="button" disabled={voice.busy} onClick={() => void openDirectCall(activeDm, CallType.VIDEO)}>Video call</button>
-                </>
+                <div className={styles.dmCallActions} role="group" aria-label="Direct calls">
+                  <button type="button" className={styles.iconButton} aria-label="Start voice call" title="Start voice call"
+                    disabled={voice.busy} onClick={() => void openDirectCall(activeDm, CallType.AUDIO)}>
+                    <Icon name="phone" size={20} />
+                  </button>
+                  <button type="button" className={styles.iconButton} aria-label="Start video call" title="Start video call"
+                    disabled={voice.busy} onClick={() => void openDirectCall(activeDm, CallType.VIDEO)}>
+                    <Icon name="camera" size={20} />
+                  </button>
+                </div>
               )}
               {view === 'dm' && activeDm && (
                 <button

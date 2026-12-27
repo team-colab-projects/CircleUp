@@ -1,13 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import { activitySectionForNotification, type ActivitySection } from '@circleup/circles';
-import { Platform, Pressable, Text, TextInput, View } from 'react-native';
+import { Pressable, Text, View } from 'react-native';
 import { ConnectError } from '@connectrpc/connect';
 import {
-  DevicePlatform,
   type NotificationItem,
 } from '@circleup/generated/web/notifications/v1/notifications_pb';
 import { notificationsClient } from '../auth/grpc';
-import { mobileColors, sharedStyles as styles } from '../mobile-styles';
+import { sharedStyles as styles } from '../mobile-styles';
 
 export type MobileTab = 'groups' | 'activity' | 'location' | 'calls' | 'notifications' | 'guardian' | 'account';
 
@@ -34,7 +33,6 @@ export function NotificationsScreen({
 }) {
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
-  const [tokenInput, setTokenInput] = useState('');
   const [loading, setLoading] = useState(true);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
@@ -95,26 +93,6 @@ export function NotificationsScreen({
     }
   }
 
-  async function handleRegisterToken() {
-    if (!tokenInput.trim() || pending) return;
-    setPending(true);
-    setError('');
-    setNotice('');
-    try {
-      const platform = Platform.OS === 'ios' ? DevicePlatform.IOS : DevicePlatform.ANDROID;
-      await notificationsClient.registerDeviceToken(
-        { token: tokenInput.trim(), platform },
-        { headers: authHeaders },
-      );
-      setTokenInput('');
-      setNotice('Device push token registered.');
-    } catch (reason) {
-      setError(ConnectError.from(reason).rawMessage);
-    } finally {
-      setPending(false);
-    }
-  }
-
   return (
     <View style={styles.scroll}>
       <View style={styles.headerRow}>
@@ -136,27 +114,6 @@ export function NotificationsScreen({
 
       {error ? <View style={styles.errorBox}><Text accessibilityRole="alert" style={styles.errorText}>{error}</Text></View> : null}
       {notice ? <View style={styles.noticeBox}><Text style={styles.noticeText}>{notice}</Text></View> : null}
-
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Push device registration</Text>
-        <TextInput
-          accessibilityLabel="FCM device token"
-          style={styles.input}
-          value={tokenInput}
-          onChangeText={setTokenInput}
-          autoCapitalize="none"
-          placeholder="Paste FCM token"
-          placeholderTextColor={mobileColors.secondary}
-        />
-        <Pressable
-          accessibilityRole="button"
-          disabled={pending || !tokenInput.trim()}
-          style={[styles.button, (pending || !tokenInput.trim()) && styles.buttonDisabled]}
-          onPress={() => void handleRegisterToken()}
-        >
-          <Text style={styles.buttonText}>Register device</Text>
-        </Pressable>
-      </View>
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Inbox</Text>

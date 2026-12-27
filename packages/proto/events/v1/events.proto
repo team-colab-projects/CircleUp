@@ -22,7 +22,19 @@ message CancelEventResponse { string event_id = 1; }
 message EditEventRequest { string event_id = 1; string title = 2; string description = 3; google.protobuf.Timestamp starts_at = 4; google.protobuf.Timestamp ends_at = 5; optional string location = 6; }
 message EditEventResponse { string event_id = 1; }
 message ListEventsRequest { string group_id = 1; string cursor = 2; }
-message EventItem { string event_id = 1; string title = 2; string description = 3; google.protobuf.Timestamp starts_at = 4; google.protobuf.Timestamp ends_at = 5; string location = 6; string status = 7; }
+message EventItem {
+  string event_id = 1;
+  string title = 2;
+  string description = 3;
+  google.protobuf.Timestamp starts_at = 4;
+  google.protobuf.Timestamp ends_at = 5;
+  string location = 6;
+  string status = 7;
+  RsvpResponse my_rsvp = 8;
+  uint32 going_count = 9;
+  uint32 maybe_count = 10;
+  bool can_manage = 11;
+}
 message ListEventsResponse { repeated EventItem events = 1; string cursor = 2; }
 message StartEventCallRequest { string event_id = 1; }
 message StartEventCallResponse { string call_id = 1; }

@@ -1,53 +1,38 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ConnectError } from '@connectrpc/connect';
-import { Room, RoomEvent, Track, type RemoteParticipant } from 'livekit-client';
-import {
-  CallStatus,
-  CallType,
-  type CallSummary,
-  type LiveKitConnection,
-} from '@circleup/generated/web/calls/v1/calls_pb';
-import { callsClient } from '../auth/grpc';
-import styles from '../features.module.css';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { Track, type RemoteParticipant } from 'livekit-client';
+import type { CallType } from '@circleup/generated/web/calls/v1/calls_pb';
+import type { useGroupVoice } from './use-group-voice';
+import styles from './calls-panel.module.css';
 
-function statusLabel(status: CallStatus): string {
-  switch (status) {
-    case CallStatus.PENDING:
-      return 'Ringing';
-    case CallStatus.ACTIVE:
-      return 'Active';
-    case CallStatus.ENDED:
-      return 'Ended';
-    case CallStatus.CANCELLED:
-      return 'Cancelled';
-    default:
-      return 'Unknown';
-  }
+export interface IncomingCallEvent {
+  callId: string;
+  groupId: string;
+  groupName?: string;
+  peerId?: string;
+  callerLabel: string;
+  type: CallType;
 }
 
-function typeLabel(type: CallType): string {
-  return type === CallType.VIDEO ? 'Video' : 'Audio';
-}
+type CallIcon =
+  | 'mic'
+  | 'micOff'
+  | 'cam'
+  | 'camOff'
+  | 'phoneOff'
+  | 'split'
+  | 'frame'
+  | 'maximize'
+  | 'minimize'
+  | 'share';
 
-function formatDuration(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  if (mins >= 60) {
-    const hrs = Math.floor(mins / 60);
-    return `${hrs}h ${mins % 60}m`;
-  }
-  return `${mins}m`;
-}
-
-type PermissionStateLabel = 'prompt' | 'granted' | 'denied' | 'unavailable';
-
-function MediaIcon({ name }: { name: 'mic' | 'micOff' | 'cam' | 'camOff' | 'phoneOff' }) {
+function MediaIcon({ name, size = 19 }: { name: CallIcon; size?: number }) {
   return (
     <svg
       aria-hidden="true"
-      width={16}
-      height={16}
+      width={size}
+      height={size}
       viewBox="0 0 24 24"
       fill="none"
       stroke="currentColor"
@@ -74,734 +59,370 @@ function MediaIcon({ name }: { name: 'mic' | 'micOff' | 'cam' | 'camOff' | 'phon
         </>
       )}
       {name === 'camOff' && (
-        <>
-          <path d="m2 2 20 20M10.66 6H14a2 2 0 0 1 2 2v2.34l6-4v8l-3.44-2.3M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2" />
-        </>
+        <path d="m2 2 20 20M10.66 6H14a2 2 0 0 1 2 2v2.34l6-4v8l-3.44-2.3M16 16a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h2" />
       )}
       {name === 'phoneOff' && (
-        <path d="M10.68 13.31a16 16 0 0 0 3.41 2.6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7 2 2 0 0 1 1.72 2v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.42 19.42 0 0 1-3.33-2.67m-2.67-3.34a19.79 19.79 0 0 1-3.07-8.63A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91" />
+        <path d="M3 17a2 2 0 0 1-2-2v-1c0-3 5-6 11-6s11 3 11 6v1a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-2a12 12 0 0 0-8 0v2a2 2 0 0 1-2 2Z" />
       )}
+      {name === 'split' && <path d="M3 5h18v14H3zM13 5v14" />}
+      {name === 'frame' && <path d="M3 5h18v14H3z" />}
+      {name === 'maximize' && <path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5" />}
+      {name === 'minimize' && <path d="M3 8h5V3m13 5h-5V3M8 21v-5H3m13 5v-5h5" />}
+      {name === 'share' && <path d="M2 4h20v13H2zM8 21h8m-4-4v4m0-7V7m-3 3 3-3 3 3" />}
     </svg>
   );
 }
 
-function RemoteVideoTile({ participant }: { participant: RemoteParticipant }) {
-  const videoRef = useRef<HTMLVideoElement>(null);
-  const audioRef = useRef<HTMLAudioElement>(null);
-
-  useEffect(() => {
-    const syncTracks = () => {
-      for (const pub of participant.trackPublications.values()) {
-        if (!pub.track) continue;
-        if (pub.track.kind === Track.Kind.Video && videoRef.current) {
-          pub.track.attach(videoRef.current);
-        }
-        if (pub.track.kind === Track.Kind.Audio && audioRef.current) {
-          pub.track.attach(audioRef.current);
-        }
-      }
-    };
-    syncTracks();
-    participant.on(RoomEvent.TrackSubscribed, syncTracks);
-    participant.on(RoomEvent.TrackUnsubscribed, syncTracks);
-    return () => {
-      participant.off(RoomEvent.TrackSubscribed, syncTracks);
-      participant.off(RoomEvent.TrackUnsubscribed, syncTracks);
-      for (const pub of participant.trackPublications.values()) {
-        pub.track?.detach();
-      }
-    };
-  }, [participant]);
-
-  const hasVideo = Array.from(participant.trackPublications.values()).some(
-    pub => pub.track?.kind === Track.Kind.Video && !pub.isMuted,
-  );
-
+function CallControl({
+  icon,
+  label,
+  pressed,
+  disabled,
+  tone,
+  onClick,
+}: {
+  icon: CallIcon;
+  label: string;
+  pressed?: boolean;
+  disabled?: boolean;
+  tone?: 'muted' | 'leave';
+  onClick: () => void;
+}) {
   return (
-    <div className={styles.callTile}>
-      <video
-        ref={videoRef}
-        autoPlay
-        playsInline
-        className={styles.callVideo}
-        style={{ display: hasVideo ? 'block' : 'none' }}
-      />
-      <audio ref={audioRef} autoPlay />
-      {!hasVideo && (
-        <div className={styles.callAvatar}>
-          {(participant.identity || '?').slice(0, 2).toUpperCase()}
+    <button
+      type="button"
+      className={tone ? [styles.control, styles[tone]].join(' ') : styles.control}
+      aria-label={label}
+      title={label}
+      aria-pressed={pressed}
+      disabled={disabled}
+      onClick={onClick}
+    >
+      <MediaIcon name={icon} />
+    </button>
+  );
+}
+
+function ParticipantTile({
+  name,
+  self = false,
+  muted = false,
+  speaking = false,
+  children,
+}: {
+  name: string;
+  self?: boolean;
+  muted?: boolean;
+  speaking?: boolean;
+  children?: ReactNode;
+}) {
+  const initials = name.trim().split(/\s+/).slice(0, 2).map(word => word[0]).join('').toUpperCase();
+  return (
+    <div className={styles.tileSlot}>
+      <div
+        className={speaking ? [styles.tile, styles.speaking].join(' ') : styles.tile}
+        role="group"
+        aria-label={[name, self && 'you', muted && 'muted', speaking && 'speaking']
+          .filter(Boolean)
+          .join(', ')}
+      >
+        <span className={styles.avatar} aria-hidden="true">{initials || '?'}</span>
+        {children}
+        <div className={styles.tileLabel}>
+          {muted && <MediaIcon name="micOff" size={15} />}
+          <strong title={name}>
+            {name}
+            {self ? ' (you)' : ''}
+          </strong>
         </div>
-      )}
-      <strong>{participant.name || participant.identity.slice(0, 8)}</strong>
-      <span className={styles.subtitle}>{participant.isMicrophoneEnabled ? 'Mic on' : 'Muted'}</span>
+      </div>
     </div>
   );
 }
 
-export interface IncomingCallEvent {
-  callId: string;
-  groupId: string;
-  groupName?: string;
-  callerLabel: string;
-  type: CallType;
-}
+function RemoteVideoTile({ participant, name }: { participant: RemoteParticipant; name: string }) {
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const screenAudioRef = useRef<HTMLAudioElement>(null);
+  const screen = participant.getTrackPublication(Track.Source.ScreenShare);
+  const camera = participant.getTrackPublication(Track.Source.Camera);
+  const video =
+    screen?.track && !screen.isMuted
+      ? screen.track
+      : camera?.isMuted
+        ? undefined
+        : camera?.track;
+  const microphone = participant.getTrackPublication(Track.Source.Microphone)?.track;
+  const screenAudio = participant.getTrackPublication(Track.Source.ScreenShareAudio)?.track;
 
-interface ActiveCallView {
-  callId: string;
-  type: CallType;
-  status: CallStatus;
-  maxParticipants: number;
-  participants: CallSummary['participants'];
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!video || !element) return;
+    video.attach(element);
+    return () => {
+      video.detach(element);
+    };
+  }, [video]);
+
+  useEffect(() => {
+    const element = audioRef.current;
+    if (!microphone || !element) return;
+    microphone.attach(element);
+    return () => {
+      microphone.detach(element);
+    };
+  }, [microphone]);
+
+  useEffect(() => {
+    const element = screenAudioRef.current;
+    if (!screenAudio || !element) return;
+    screenAudio.attach(element);
+    return () => {
+      screenAudio.detach(element);
+    };
+  }, [screenAudio]);
+
+  return (
+    <ParticipantTile
+      name={name}
+      muted={!participant.isMicrophoneEnabled}
+      speaking={participant.isSpeaking}
+    >
+      {video && <video ref={videoRef} autoPlay playsInline muted className={styles.video} />}
+      <audio ref={audioRef} autoPlay />
+      <audio ref={screenAudioRef} autoPlay />
+    </ParticipantTile>
+  );
 }
 
 export function CallsPanel({
-  groupId,
+  voice,
   groupName,
   currentUserId,
-  featureEnabled = true,
-  maxParticipantsLimit = 8,
-  maxDurationSecondsLimit = 3600,
-  onIncomingCall,
-  autoJoinCallId,
-  onAutoJoinConsumed,
+  chat,
+  onRetry,
 }: {
-  groupId: string;
+  voice: ReturnType<typeof useGroupVoice>;
   groupName: string;
   currentUserId?: string;
-  featureEnabled?: boolean;
-  maxParticipantsLimit?: number;
-  maxDurationSecondsLimit?: number;
-  onIncomingCall?: (event: IncomingCallEvent | undefined) => void;
-  autoJoinCallId?: string;
-  onAutoJoinConsumed?: () => void;
+  chat: ReactNode;
+  onRetry?: () => void;
 }) {
-  const [calls, setCalls] = useState<CallSummary[]>([]);
-  const [activeCall, setActiveCall] = useState<ActiveCallView>();
-  const [livekit, setLivekit] = useState<LiveKitConnection>();
-  const [roomConnected, setRoomConnected] = useState(false);
-  const [remoteParticipants, setRemoteParticipants] = useState<RemoteParticipant[]>([]);
-  const [micEnabled, setMicEnabled] = useState(true);
-  const [camEnabled, setCamEnabled] = useState(false);
-  const [micPermission, setMicPermission] = useState<PermissionStateLabel>('prompt');
-  const [camPermission, setCamPermission] = useState<PermissionStateLabel>('prompt');
-  const [localHasVideo, setLocalHasVideo] = useState(false);
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
+  const [split, setSplit] = useState(false);
+  const [fullscreen, setFullscreen] = useState(false);
+  const [fullscreenAvailable, setFullscreenAvailable] = useState(false);
+  const stageRef = useRef<HTMLElement>(null);
+  const screenVideoRef = useRef<HTMLVideoElement>(null);
 
-  const localStreamRef = useRef<MediaStream | null>(null);
-  const localVideoRef = useRef<HTMLVideoElement>(null);
-  const roomRef = useRef<Room | null>(null);
-
-  const attachLocalPreview = useCallback((stream: MediaStream | null) => {
-    const videoEl = localVideoRef.current;
-    if (videoEl) {
-      videoEl.srcObject = stream;
-    }
-    setLocalHasVideo(Boolean(stream && stream.getVideoTracks().some(t => t.enabled)));
+  useEffect(() => {
+    setFullscreenAvailable(Boolean(document.fullscreenEnabled));
+    const syncFullscreen = () => setFullscreen(document.fullscreenElement === stageRef.current);
+    document.addEventListener('fullscreenchange', syncFullscreen);
+    return () => document.removeEventListener('fullscreenchange', syncFullscreen);
   }, []);
 
-  const stopLocalMedia = useCallback(() => {
-    if (localStreamRef.current) {
-      for (const track of localStreamRef.current.getTracks()) {
-        track.stop();
-      }
-      localStreamRef.current = null;
-    }
-    attachLocalPreview(null);
-  }, [attachLocalPreview]);
-
-  const disconnectRoom = useCallback(async () => {
-    if (roomRef.current) {
-      try {
-        await roomRef.current.disconnect();
-      } catch {
-        // Ignore disconnect errors on teardown.
-      }
-      roomRef.current = null;
-    }
-    setRoomConnected(false);
-    setRemoteParticipants([]);
-  }, []);
-
-  // Re-attach local preview whenever activeCall or video element mounts.
   useEffect(() => {
-    if (localVideoRef.current && localStreamRef.current) {
-      localVideoRef.current.srcObject = localStreamRef.current;
-    }
-  }, [activeCall, localHasVideo]);
-
-  // Cleanup camera/mic and LiveKit room on unmount.
-  useEffect(() => {
+    const element = screenVideoRef.current;
+    if (!voice.screenTrack || !element) return;
+    voice.screenTrack.attach(element);
     return () => {
-      stopLocalMedia();
-      if (roomRef.current) {
-        void roomRef.current.disconnect();
-        roomRef.current = null;
-      }
+      voice.screenTrack?.detach(element);
     };
-  }, [stopLocalMedia]);
+  }, [voice.screenTrack]);
 
-  // Probe existing browser permission states if Permissions API is available.
-  useEffect(() => {
-    if (typeof navigator === 'undefined' || !navigator.permissions) return;
-    const probe = async (name: 'microphone' | 'camera', setter: (s: PermissionStateLabel) => void) => {
-      try {
-        const result = await navigator.permissions.query({ name: name as PermissionName });
-        setter(result.state);
-        result.onchange = () => setter(result.state);
-      } catch {
-        // Browser does not support querying this permission name.
-      }
-    };
-    void probe('microphone', setMicPermission);
-    void probe('camera', setCamPermission);
-  }, []);
-
-  const requestLocalMedia = useCallback(
-    async (wantAudio: boolean, wantVideo: boolean): Promise<MediaStream | null> => {
-      if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        if (wantAudio) setMicPermission('unavailable');
-        if (wantVideo) setCamPermission('unavailable');
-        setError('Your browser does not support camera/microphone access (requires HTTPS or localhost).');
-        return null;
-      }
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({
-          audio: wantAudio,
-          video: wantVideo,
-        });
-        // Stop any previous stream before replacing it.
-        if (localStreamRef.current) {
-          for (const track of localStreamRef.current.getTracks()) {
-            track.stop();
-          }
-        }
-        localStreamRef.current = stream;
-        if (wantAudio) {
-          setMicPermission('granted');
-          setMicEnabled(true);
-        }
-        if (wantVideo) {
-          setCamPermission('granted');
-          setCamEnabled(true);
-        }
-        attachLocalPreview(stream);
-        return stream;
-      } catch (reason) {
-        const err = reason instanceof DOMException ? reason : undefined;
-        if (err?.name === 'NotAllowedError' || err?.name === 'PermissionDeniedError') {
-          if (wantAudio) setMicPermission('denied');
-          if (wantVideo) setCamPermission('denied');
-          setError('Microphone/camera permission denied. Allow access in your browser site settings and try again.');
-        } else if (err?.name === 'NotFoundError') {
-          setError('No microphone or camera device found on this computer.');
-        } else {
-          setError(reason instanceof Error ? reason.message : 'Unable to access microphone/camera.');
-        }
-        return null;
-      }
-    },
-    [attachLocalPreview],
-  );
-
-  const connectLiveKitRoom = useCallback(
-    async (conn: LiveKitConnection | undefined, wantAudio: boolean, wantVideo: boolean) => {
-      if (!conn?.serverUrl || !conn.accessToken) return;
-      await disconnectRoom();
-      const room = new Room();
-      const refreshParticipants = () => {
-        setRemoteParticipants(Array.from(room.remoteParticipants.values()));
-      };
-      room.on(RoomEvent.ParticipantConnected, refreshParticipants);
-      room.on(RoomEvent.ParticipantDisconnected, refreshParticipants);
-      room.on(RoomEvent.TrackSubscribed, refreshParticipants);
-      room.on(RoomEvent.TrackUnsubscribed, refreshParticipants);
-      room.on(RoomEvent.Disconnected, () => {
-        setRoomConnected(false);
-        setRemoteParticipants([]);
-      });
-
-      try {
-        await room.connect(conn.serverUrl, conn.accessToken);
-        roomRef.current = room;
-        setRoomConnected(true);
-        refreshParticipants();
-        await room.localParticipant.setMicrophoneEnabled(wantAudio);
-        if (wantVideo) {
-          await room.localParticipant.setCameraEnabled(true);
-        }
-      } catch (reason) {
-        setRoomConnected(false);
-        setNotice(
-          `Joined call signaling, but LiveKit media server could not connect (${reason instanceof Error ? reason.message : 'offline'}). Local mic/camera preview is active.`,
-        );
-      }
-    },
-    [disconnectRoom],
-  );
-
-  const handleToggleMic = useCallback(async () => {
-    setError('');
-    const currentStream = localStreamRef.current;
-    const audioTracks = currentStream?.getAudioTracks() ?? [];
-
-    // If we don't have a mic track yet, explicitly request permission!
-    if (audioTracks.length === 0) {
-      const stream = await requestLocalMedia(true, camEnabled);
-      if (!stream) return;
-      if (roomRef.current) {
-        try {
-          await roomRef.current.localParticipant.setMicrophoneEnabled(true);
-        } catch {
-          // Ignore LiveKit sync error if server is disconnected.
-        }
-      }
-      setNotice('Microphone enabled.');
-      return;
-    }
-
-    const nextEnabled = !micEnabled;
-    for (const track of audioTracks) {
-      track.enabled = nextEnabled;
-    }
-    setMicEnabled(nextEnabled);
-    if (roomRef.current) {
-      try {
-        await roomRef.current.localParticipant.setMicrophoneEnabled(nextEnabled);
-      } catch {
-        // Ignore LiveKit sync error if server is disconnected.
-      }
-    }
-  }, [camEnabled, micEnabled, requestLocalMedia]);
-
-  const handleToggleCamera = useCallback(async () => {
-    setError('');
-    const currentStream = localStreamRef.current;
-    const videoTracks = currentStream?.getVideoTracks() ?? [];
-
-    // If we don't have a camera track yet, explicitly request camera permission!
-    if (videoTracks.length === 0) {
-      const stream = await requestLocalMedia(micEnabled || true, true);
-      if (!stream) return;
-      if (micEnabled === false) {
-        for (const t of stream.getAudioTracks()) t.enabled = false;
-      }
-      if (roomRef.current) {
-        try {
-          await roomRef.current.localParticipant.setCameraEnabled(true);
-        } catch {
-          // Ignore LiveKit sync error if server is disconnected.
-        }
-      }
-      setNotice('Camera enabled.');
-      return;
-    }
-
-    const nextEnabled = !camEnabled;
-    for (const track of videoTracks) {
-      track.enabled = nextEnabled;
-    }
-    setCamEnabled(nextEnabled);
-    setLocalHasVideo(nextEnabled);
-    if (roomRef.current) {
-      try {
-        await roomRef.current.localParticipant.setCameraEnabled(nextEnabled);
-      } catch {
-        // Ignore LiveKit sync error if server is disconnected.
-      }
-    }
-  }, [camEnabled, micEnabled, requestLocalMedia]);
-
-  const loadCalls = useCallback(async () => {
-    if (!groupId) {
-      setCalls([]);
-      return;
-    }
+  async function toggleFullscreen() {
     try {
-      const res = await callsClient.listCalls({ groupId, page: { limit: 25 } });
-      setCalls(res.calls);
-      setError('');
-
-      const ringing = res.calls.find(
-        c =>
-          (c.status === CallStatus.PENDING || c.status === CallStatus.ACTIVE) &&
-          (!currentUserId || c.createdById !== currentUserId),
-      );
-      if (ringing && ringing.callId !== activeCall?.callId && onIncomingCall) {
-        onIncomingCall({
-          callId: ringing.callId,
-          groupId: ringing.groupId,
-          groupName,
-          callerLabel: ringing.createdById.slice(0, 8),
-          type: ringing.type,
-        });
-      } else if ((!ringing || ringing.callId === activeCall?.callId) && onIncomingCall) {
-        onIncomingCall(undefined);
+      if (document.fullscreenElement === stageRef.current) {
+        await document.exitFullscreen();
+      } else {
+        await stageRef.current?.requestFullscreen();
       }
-
-      if (activeCall) {
-        const refreshed = res.calls.find(c => c.callId === activeCall.callId);
-        if (refreshed) {
-          if (refreshed.status === CallStatus.ENDED || refreshed.status === CallStatus.CANCELLED) {
-            await disconnectRoom();
-            stopLocalMedia();
-            setActiveCall(undefined);
-            setLivekit(undefined);
-            setNotice('Call ended.');
-          } else {
-            setActiveCall({
-              callId: refreshed.callId,
-              type: refreshed.type,
-              status: refreshed.status,
-              maxParticipants: refreshed.maxParticipants,
-              participants: refreshed.participants,
-            });
-          }
-        }
-      }
-    } catch (reason) {
-      setError(ConnectError.from(reason).rawMessage);
-    }
-  }, [activeCall, currentUserId, disconnectRoom, groupId, groupName, onIncomingCall, stopLocalMedia]);
-
-  useEffect(() => {
-    void loadCalls();
-    const timer = setInterval(() => void loadCalls(), 15_000);
-    return () => clearInterval(timer);
-  }, [loadCalls]);
-
-  const joinCallById = useCallback(
-    async (callId: string) => {
-      if (!callId || pending) return;
-      setPending(true);
-      setError('');
-      setNotice('');
-      try {
-        const existing = calls.find(c => c.callId === callId);
-        const wantVideo = existing ? existing.type === CallType.VIDEO : camEnabled;
-        // Prompt real browser mic/cam permission right away when joining.
-        const stream = await requestLocalMedia(true, wantVideo);
-
-        const joined = await callsClient.joinCall({ callId });
-        let detailCall: CallSummary | undefined;
-        try {
-          const detail = await callsClient.getCall({ callId });
-          detailCall = detail.call;
-        } catch {
-          // Fallback to minimal room view if GetCall fails.
-        }
-
-        const effectiveType = detailCall?.type ?? existing?.type ?? (wantVideo ? CallType.VIDEO : CallType.AUDIO);
-        setActiveCall({
-          callId,
-          type: effectiveType,
-          status: detailCall?.status ?? joined.status,
-          maxParticipants: detailCall?.maxParticipants ?? maxParticipantsLimit,
-          participants: detailCall?.participants ?? [],
-        });
-        setLivekit(joined.livekit);
-        onIncomingCall?.(undefined);
-
-        if (stream) {
-          await connectLiveKitRoom(joined.livekit, true, wantVideo);
-        }
-        setNotice(
-          joined.livekit?.roomName
-            ? `Joined room ${joined.livekit.roomName}.`
-            : 'Joined call session.',
-        );
-        await loadCalls();
-      } catch (reason) {
-        setError(ConnectError.from(reason).rawMessage);
-      } finally {
-        setPending(false);
-      }
-    },
-    [calls, camEnabled, connectLiveKitRoom, loadCalls, maxParticipantsLimit, onIncomingCall, pending, requestLocalMedia],
-  );
-
-  useEffect(() => {
-    if (autoJoinCallId) {
-      void joinCallById(autoJoinCallId);
-      onAutoJoinConsumed?.();
-    }
-  }, [autoJoinCallId, joinCallById, onAutoJoinConsumed]);
-
-  async function handleStartCall(type: CallType) {
-    if (!groupId || pending || !featureEnabled) return;
-    const wantVideo = type === CallType.VIDEO;
-    setPending(true);
-    setError('');
-    setNotice('');
-    try {
-      // Prompt real browser mic/camera permission immediately on user gesture.
-      const stream = await requestLocalMedia(true, wantVideo);
-      if (!stream) {
-        setPending(false);
-        return;
-      }
-
-      const started = await callsClient.startCall({ groupId, type });
-      const joined = await callsClient.joinCall({ callId: started.callId });
-      let detailCall: CallSummary | undefined;
-      try {
-        const detail = await callsClient.getCall({ callId: started.callId });
-        detailCall = detail.call;
-      } catch {
-        // Fallback to started/joined response fields if GetCall fails.
-      }
-
-      setActiveCall({
-        callId: started.callId,
-        type: detailCall?.type ?? type,
-        status: detailCall?.status ?? joined.status,
-        maxParticipants: detailCall?.maxParticipants ?? started.maxParticipants,
-        participants: detailCall?.participants ?? [],
-      });
-      setLivekit(joined.livekit);
-      onIncomingCall?.(undefined);
-      await connectLiveKitRoom(joined.livekit, true, wantVideo);
-      setNotice(`${typeLabel(type)} call started.`);
-      await loadCalls();
-    } catch (reason) {
-      setError(ConnectError.from(reason).rawMessage);
-    } finally {
-      setPending(false);
+    } catch {
+      // Fullscreen unavailable in this browser.
     }
   }
 
-  async function handleLeaveCall() {
-    if (!activeCall || pending) return;
-    setPending(true);
-    setError('');
-    try {
-      await callsClient.leaveCall({ callId: activeCall.callId });
-      await disconnectRoom();
-      stopLocalMedia();
-      setActiveCall(undefined);
-      setLivekit(undefined);
-      setNotice('Left the call.');
-      await loadCalls();
-    } catch (reason) {
-      setError(ConnectError.from(reason).rawMessage);
-    } finally {
-      setPending(false);
-    }
-  }
-
-  const liveCalls = calls.filter(
-    c => c.status === CallStatus.ACTIVE || c.status === CallStatus.PENDING,
+  const title = voice.activeCall?.groupName || groupName || 'Group call';
+  const isConnecting = voice.connectionState === 'connecting';
+  const isReconnecting = voice.connectionState === 'reconnecting';
+  const isConnected = voice.connectionState === 'connected';
+  const fallbackParticipants = (voice.activeCall?.participants ?? []).filter(
+    participant =>
+      !isConnected &&
+      !participant.leftAt &&
+      participant.userId !== currentUserId &&
+      !voice.remoteParticipants.some(remote => remote.identity === participant.userId),
   );
-  const pastCalls = calls.filter(
-    c => c.status === CallStatus.ENDED || c.status === CallStatus.CANCELLED,
-  );
+  const count = 1 + voice.remoteParticipants.length + fallbackParticipants.length;
+  const columns = count <= 2 ? count : Math.ceil(Math.sqrt(count));
+  const narrowColumns = count > 4 ? Math.ceil(count / 2) : Math.min(2, count);
+  const gridStyle = {
+    '--columns': columns,
+    '--rows': Math.ceil(count / columns),
+    '--narrow-columns': narrowColumns,
+    '--narrow-rows': Math.ceil(count / narrowColumns),
+  } as CSSProperties;
+  const muted = !voice.micEnabled || voice.micPermission !== 'granted';
+  const cameraOn = voice.camEnabled && voice.camPermission === 'granted';
+  const statusText = isConnecting
+    ? 'Connecting…'
+    : isReconnecting
+      ? 'Reconnecting…'
+      : isConnected
+        ? 'Connected'
+        : 'Not connected';
 
   return (
-    <div className={styles.wrap}>
-      <div className={styles.container}>
-        <div className={styles.headerRow}>
-          <div>
-            <h1 className={styles.title}>Calls</h1>
-            <p className={styles.subtitle}>
-              Group audio and video rooms. Limit: {maxParticipantsLimit} participants,{' '}
-              {formatDuration(maxDurationSecondsLimit)} max.
-            </p>
+    <div className={split ? [styles.workspace, styles.split].join(' ') : styles.workspace}>
+      <section ref={stageRef} className={styles.stage} aria-label="Active call">
+        <header className={styles.stageHeading}>
+          <div className={styles.stageTitle}>
+            <strong title={title}>{title}</strong>
+            <small role="status">{statusText}</small>
           </div>
-        </div>
-
-        {!featureEnabled && (
-          <p className={styles.policyBanner} role="status">
-            Calling is currently disabled by administrator policy.
-          </p>
-        )}
-        {!groupId && (
-          <p className={styles.policyBanner}>Select or create a group first in the Groups tab.</p>
-        )}
-        {error && <p className={styles.error} role="alert">{error}</p>}
-        {notice && <p className={styles.notice} role="status">{notice}</p>}
-
-        {/* Always-visible device controls & permission check bar */}
-        <section className={styles.card} aria-label="Audio and video controls">
-          <div className={styles.rowBetween}>
-            <h2 className={styles.cardTitle}>
-              {activeCall
-                ? `${typeLabel(activeCall.type)} call — ${statusLabel(activeCall.status)}`
-                : 'Audio & video setup'}
-            </h2>
-            <div className={styles.row}>
-              <span className={`${styles.badge} ${micPermission === 'granted' ? styles.badgeGreen : micPermission === 'denied' ? styles.badgeDanger : ''}`}>
-                Mic: {micPermission}
-              </span>
-              <span className={`${styles.badge} ${camPermission === 'granted' ? styles.badgeGreen : camPermission === 'denied' ? styles.badgeDanger : ''}`}>
-                Cam: {camPermission}
-              </span>
-              {activeCall && (
-                <span className={styles.badge}>
-                  {roomConnected ? 'LiveKit connected' : 'Signaling only'}
-                </span>
-              )}
-            </div>
-          </div>
-
-          {livekit && activeCall && (
-            <div className={styles.tokenBox}>
-              Room: {livekit.roomName} · Endpoint: {livekit.serverUrl}
-            </div>
-          )}
-
-          <div className={styles.callGrid}>
-            <div className={styles.callTile}>
-              <video
-                ref={localVideoRef}
-                autoPlay
-                muted
-                playsInline
-                className={styles.callVideo}
-                style={{ display: localHasVideo ? 'block' : 'none', transform: 'scaleX(-1)' }}
+          <div className={styles.viewControls} role="group" aria-label="Call layout">
+            {fullscreen ? (
+              <CallControl
+                icon="minimize"
+                label="Exit fullscreen"
+                onClick={() => void toggleFullscreen()}
               />
-              {!localHasVideo && <div className={styles.callAvatar}>You</div>}
-              <strong>You</strong>
-              <span className={styles.subtitle}>
-                {micEnabled && micPermission === 'granted' ? 'Mic on' : 'Mic off'} ·{' '}
-                {camEnabled && localHasVideo ? 'Camera on' : 'Camera off'}
-              </span>
-            </div>
-
-            {remoteParticipants.map(participant => (
-              <RemoteVideoTile key={participant.sid} participant={participant} />
-            ))}
-
-            {activeCall && remoteParticipants.length === 0 &&
-              activeCall.participants
-                .filter(p => !p.leftAt)
-                .map(participant => (
-                  <div key={participant.participantId} className={styles.callTile}>
-                    <div className={styles.callAvatar}>
-                      {participant.userId.slice(0, 2).toUpperCase()}
-                    </div>
-                    <strong>{participant.userId.slice(0, 8)}</strong>
-                    <span className={styles.subtitle}>In room</span>
-                  </div>
-                ))}
-          </div>
-
-          <div className={styles.row}>
-            <button
-              type="button"
-              className={micEnabled && micPermission === 'granted' ? styles.greenBtn : styles.secondaryBtn}
-              onClick={() => void handleToggleMic()}
-              aria-pressed={micEnabled && micPermission === 'granted'}
-            >
-              <span className={styles.callBtnInner}>
-                <MediaIcon name={micEnabled && micPermission === 'granted' ? 'mic' : 'micOff'} />
-                {micPermission !== 'granted' ? 'Allow / enable mic' : micEnabled ? 'Mute mic' : 'Unmute mic'}
-              </span>
-            </button>
-
-            <button
-              type="button"
-              className={camEnabled && camPermission === 'granted' ? styles.primaryBtn : styles.secondaryBtn}
-              onClick={() => void handleToggleCamera()}
-              aria-pressed={camEnabled && camPermission === 'granted'}
-            >
-              <span className={styles.callBtnInner}>
-                <MediaIcon name={camEnabled && camPermission === 'granted' ? 'cam' : 'camOff'} />
-                {camPermission !== 'granted' ? 'Allow / enable cam' : camEnabled ? 'Turn camera off' : 'Turn camera on'}
-              </span>
-            </button>
-
-            {activeCall ? (
-              <button
-                type="button"
-                className={styles.dangerBtn}
-                disabled={pending}
-                onClick={() => void handleLeaveCall()}
-              >
-                <span className={styles.callBtnInner}>
-                  <MediaIcon name="phoneOff" />
-                  Leave call
-                </span>
-              </button>
             ) : (
               <>
-                <button
-                  type="button"
-                  className={styles.greenBtn}
-                  disabled={pending || !groupId || !featureEnabled}
-                  onClick={() => void handleStartCall(CallType.AUDIO)}
-                >
-                  Start audio call
-                </button>
-                <button
-                  type="button"
-                  className={styles.primaryBtn}
-                  disabled={pending || !groupId || !featureEnabled}
-                  onClick={() => void handleStartCall(CallType.VIDEO)}
-                >
-                  Start video call
-                </button>
+                <CallControl
+                  icon="split"
+                  label="Call with chat"
+                  pressed={split}
+                  onClick={() => setSplit(true)}
+                />
+                <CallControl
+                  icon="frame"
+                  label="Full call"
+                  pressed={!split}
+                  onClick={() => setSplit(false)}
+                />
+                {fullscreenAvailable && (
+                  <CallControl
+                    icon="maximize"
+                    label="Enter fullscreen"
+                    onClick={() => void toggleFullscreen()}
+                  />
+                )}
               </>
             )}
           </div>
-        </section>
+        </header>
 
-        {liveCalls.length > 0 && (
-          <section className={styles.card}>
-            <h2 className={styles.cardTitle}>Active rooms</h2>
-            <ul className={styles.list}>
-              {liveCalls.map(call => (
-                <li key={call.callId} className={styles.listItem}>
-                  <div className={styles.meta}>
-                    <strong>{typeLabel(call.type)} call</strong>
-                    <span>
-                      Host: {call.createdById.slice(0, 8)} · Max {call.maxParticipants} ·{' '}
-                      {formatDuration(call.maxDurationSeconds)}
-                    </span>
-                  </div>
-                  <div className={styles.row}>
-                    <span className={`${styles.badge} ${styles.badgeGreen}`}>
-                      {statusLabel(call.status)}
-                    </span>
-                    {activeCall?.callId !== call.callId && (
-                      <button
-                        type="button"
-                        className={styles.greenBtn}
-                        disabled={pending || !featureEnabled}
-                        onClick={() => void joinCallById(call.callId)}
-                      >
-                        Join
-                      </button>
-                    )}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          </section>
+        {(voice.error || voice.joinError) && (
+          <div className={styles.statusBanner} role="alert">
+            <span>{voice.error || voice.joinError}</span>
+            {!voice.activeCall && onRetry && (
+              <button type="button" className={styles.bannerBtn} onClick={onRetry}>
+                Retry
+              </button>
+            )}
+          </div>
         )}
 
-        <section className={styles.card}>
-          <h2 className={styles.cardTitle}>Call history</h2>
-          {pastCalls.length === 0 ? (
-            <p className={styles.empty}>No completed calls in this group yet.</p>
-          ) : (
-            <ul className={styles.list}>
-              {pastCalls.map(call => (
-                <li key={call.callId} className={styles.listItem}>
-                  <div className={styles.meta}>
-                    <strong>{typeLabel(call.type)} call</strong>
-                    <span>
-                      {call.createdAt
-                        ? new Date(Number(call.createdAt.seconds) * 1000).toLocaleString()
-                        : call.callId.slice(0, 8)}
-                    </span>
-                  </div>
-                  <span className={styles.badge}>{statusLabel(call.status)}</span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
+        {voice.micNotice && (
+          <div className={styles.noticeBanner} role="status">
+            <span>{voice.micNotice}</span>
+            <button
+              type="button"
+              className={styles.bannerBtn}
+              onClick={() => voice.retryMicPermission()}
+            >
+              Retry mic
+            </button>
+          </div>
+        )}
+
+        {voice.audioBlocked && (
+          <div role="status">
+            <button type="button" className={styles.enableAudio} onClick={() => voice.enableAudio()}>
+              Tap to enable audio
+            </button>
+          </div>
+        )}
+
+        <div className={count === 2 ? [styles.media, styles.twoTiles].join(' ') : styles.media}>
+          <div className={styles.grid} style={gridStyle}>
+            <ParticipantTile
+              name={(currentUserId && voice.memberNames[currentUserId]) || 'You'}
+              self
+              muted={muted}
+              speaking={voice.localSpeaking}
+            >
+              {voice.screenTrack ? (
+                <video ref={screenVideoRef} autoPlay playsInline muted className={styles.video} />
+              ) : (
+                <video
+                  ref={voice.syncLocalVideo}
+                  autoPlay
+                  playsInline
+                  muted
+                  hidden={!voice.localHasVideo}
+                  className={[styles.video, styles.mirrored].join(' ')}
+                />
+              )}
+            </ParticipantTile>
+            {voice.remoteParticipants.map(participant => (
+              <RemoteVideoTile
+                key={participant.sid}
+                participant={participant}
+                name={
+                  voice.memberNames[participant.identity] ||
+                  participant.name ||
+                  participant.identity.slice(0, 8)
+                }
+              />
+            ))}
+            {fallbackParticipants.map(participant => (
+              <ParticipantTile
+                key={participant.participantId}
+                name={voice.memberNames[participant.userId] || participant.userId.slice(0, 8)}
+              />
+            ))}
+          </div>
+        </div>
+
+        <div className={styles.controls} role="group" aria-label="Call controls">
+          <div className={styles.controlGroup}>
+            <CallControl
+              icon={muted ? 'micOff' : 'mic'}
+              label={muted ? 'Unmute' : 'Mute'}
+              tone="muted"
+              pressed={muted}
+              disabled={isConnecting && !voice.activeCall}
+              onClick={() => void voice.toggleMic()}
+            />
+            <CallControl
+              icon={cameraOn ? 'cam' : 'camOff'}
+              label={cameraOn ? 'Turn camera off' : 'Turn camera on'}
+              pressed={cameraOn}
+              disabled={isConnecting && !voice.activeCall}
+              onClick={() => void voice.toggleCamera()}
+            />
+            {isConnected && typeof navigator.mediaDevices?.getDisplayMedia === 'function' && (
+              <CallControl
+                icon="share"
+                label={voice.screenTrack ? 'Stop sharing' : 'Share screen'}
+                pressed={Boolean(voice.screenTrack)}
+                onClick={() => void voice.toggleShare()}
+              />
+            )}
+          </div>
+          <CallControl
+            icon="phoneOff"
+            label="Leave"
+            tone="leave"
+            disabled={voice.busy && !voice.activeCall}
+            onClick={() => void voice.leaveCall()}
+          />
+        </div>
+      </section>
+      <div className={styles.chat} hidden={!split}>
+        {chat}
       </div>
     </div>
   );

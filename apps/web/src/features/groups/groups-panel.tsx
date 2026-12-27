@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { groupInviteLink } from '@circleup/circles';
 import { ConnectError } from '@connectrpc/connect';
 import {
   GroupRole,
@@ -137,7 +138,7 @@ export function GroupsPanel({
         usageLimit: 10,
       });
       setGeneratedToken(res.inviteToken);
-      setNotice('Invite link token created. Copy it now — only its hash is stored.');
+      setNotice('Invite link created.');
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage);
     } finally {
@@ -324,7 +325,14 @@ export function GroupsPanel({
                       Create invite link
                     </button>
                     {generatedToken && (
-                      <div className={styles.tokenBox} role="status">{generatedToken}</div>
+                      <button type="button" onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(groupInviteLink(window.location.origin + '/', generatedToken));
+                          setNotice('Invite link copied.');
+                        } catch {
+                          setError('Unable to copy the invite link. Try again.');
+                        }
+                      }}>Copy invite link</button>
                     )}
                   </div>
                   <form className={styles.form} onSubmit={e => void handleContactInvite(e)}>

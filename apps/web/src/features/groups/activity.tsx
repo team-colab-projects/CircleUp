@@ -1,6 +1,7 @@
 'use client';
-import { Circles, type Kit } from '@circleup/circles';
+import { Circles, type ActivitySection, type Kit } from '@circleup/circles';
 import { transport } from '../auth/grpc';
+import { albumUrl } from './album-url';
 import s from './activity.module.css';
 const uuid = () => crypto.randomUUID();
 const icons: Record<string, string> = {
@@ -114,14 +115,19 @@ const ui: Kit = {
       {label}
     </button>
   ),
-  Photo: ({ url, label, on, full }) => (
+  Photo: ({ url, label, on, full, contentType }) => contentType?.startsWith('video/') && full ? (
+    <div>
+      <video src={albumUrl(url)} controls playsInline style={{ maxWidth: '100%', maxHeight: '60vh' }} />
+      <button type="button" onClick={on}>Close preview</button>
+    </div>
+  ) : (
     <button
       type="button"
       aria-label={label}
       className={full ? s.full : s.photo}
       onClick={on}
     >
-      <img src={url} alt="" referrerPolicy="no-referrer" />
+      {contentType?.startsWith('video/') ? 'Video' : <img src={albumUrl(url)} alt="" referrerPolicy="no-referrer" />}
       {full ? (
         'Close photo'
       ) : label.startsWith('Album') ? (
@@ -134,7 +140,7 @@ const ui: Kit = {
     new Promise((resolve) => {
       const input = document.createElement('input');
       input.type = 'file';
-      input.accept = 'image/jpeg,image/png,image/webp';
+      input.accept = camera ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime';
       if (camera) input.capture = 'environment';
       input.oncancel = () => resolve(undefined);
       input.onchange = () => {
@@ -146,12 +152,14 @@ const ui: Kit = {
                 size: f.size,
                 mime: f.type,
                 async put(url) {
-                  const result = await fetch(url, {
+                  const result = await fetch(albumUrl(url), {
                     method: 'PUT',
                     headers: { 'content-type': f.type },
                     body: f,
                     credentials: 'omit',
                     referrerPolicy: 'no-referrer',
+                  }).catch(() => {
+                    throw new Error('Could not reach photo storage. Check your connection and try again.');
                   });
                   if (!result.ok)
                     throw Error(
@@ -165,10 +173,15 @@ const ui: Kit = {
       input.click();
     }),
 };
-export function GroupActivity({ groupId, section }: { groupId?: string; section?: import('@circleup/circles').ActivitySection }) {
+export function GroupActivity({ groupId, section, onSectionChange, onEventCall }: {
+  groupId?: string;
+  section?: ActivitySection;
+  onSectionChange?: (section: ActivitySection) => void;
+  onEventCall?: (callId: string) => void;
+}) {
   return (
     <div className={s.frame}>
-      <Circles key={groupId} ui={ui} transport={transport} uuid={uuid} groupId={groupId} section={section} />
+      <Circles key={groupId} ui={ui} transport={transport} uuid={uuid} groupId={groupId} section={section} onSectionChange={onSectionChange} onEventCall={onEventCall} />
     </div>
   );
 }

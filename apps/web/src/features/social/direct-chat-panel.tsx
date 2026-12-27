@@ -1,9 +1,17 @@
 'use client';
 
+import { groupInviteLink, groupInviteToken, previewMessageBody } from '@circleup/circles';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 import { groupsClient } from '../auth/grpc';
+import {
+  ALLOWED_CHAT_IMAGE_TYPES,
+  ChatPhotoAttachment,
+  uploadChatPhotoDraft,
+  type PendingPhotoDraft,
+} from './chat-media';
+import mediaStyles from './chat-media.module.css';
 import chatStyles from '../groups/group-chat-panel.module.css';
 import socialStyles from './social.module.css';
 
@@ -34,10 +42,15 @@ export function DirectChatPanel({
   const [pages, setPages] = useState(1);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [draft, setDraft] = useState('');
+  const [target, setTarget] = useState<{ kind: 'reply' | 'edit'; message: ChatEntry }>();
+  const [attachment, setAttachment] = useState<PendingPhotoDraft>();
   const [error, setError] = useState('');
   const logRef = useRef<HTMLDivElement>(null);
-  const retryRef = useRef<{ id: string; body: string } | undefined>(undefined);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const composerRef = useRef<HTMLTextAreaElement>(null);
+  const retryRef = useRef<{ id: string; body: string; photoId?: string; replyTo?: string } | undefined>(undefined);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -88,30 +101,140 @@ export function DirectChatPanel({
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [messages.length]);
 
-  async function send() {
-    const body = draft.trim();
-    if (!body || busy) return;
+  useEffect(() => {
+    return () => {
+      if (attachment) URL.revokeObjectURL(attachment.previewUrl);
+    };
+  }, [attachment]);
+
+  function clearAttachment() {
+    setAttachment(prev => {
+      if (prev) URL.revokeObjectURL(prev.previewUrl);
+      return undefined;
+    });
+    retryRef.current = undefined;
+    setError('');
+  }
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const mime = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+    if (!ALLOWED_CHAT_IMAGE_TYPES.includes(mime as (typeof ALLOWED_CHAT_IMAGE_TYPES)[number])) {
+      setError('Choose a JPEG, PNG, or WebP image.');
+      return;
+    }
+    const maxBytes = 10 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setError('Photos must be 10 MB or smaller.');
+      return;
+    }
+    setError('');
+    retryRef.current = undefined;
+    setAttachment(prev => {
+      if (prev) URL.revokeObjectURL(prev.previewUrl);
+      return {
+        file,
+        previewUrl: URL.createObjectURL(file),
+        key: crypto.randomUUID(),
+      };
+    });
+    composerRef.current?.focus();
+  }
+
+  function beginAction(kind: 'reply' | 'edit', message: ChatEntry) {
+    if (busy) return;
+    setTarget({ kind, message });
+    setError('');
+    if (kind === 'edit') {
+      clearAttachment();
+      setDraft(message.body);
+    } else if (target?.kind === 'edit') {
+      setDraft('');
+    }
+    composerRef.current?.focus();
+  }
+
+  function cancelAction() {
+    if (target?.kind === 'edit') setDraft('');
+    setTarget(undefined);
+    setError('');
+  }
+
+  async function deleteMessage(messageId: string) {
     setBusy(true);
     setError('');
     try {
-      if (!retryRef.current || retryRef.current.body !== body) {
-        retryRef.current = { id: crypto.randomUUID(), body };
+      await groupsClient.deleteDirectMessage({ peerId, messageId });
+      if (target?.message.messageId === messageId) cancelAction();
+      await load();
+      onMessageSent?.();
+    } catch (reason) {
+      setError(ConnectError.from(reason).rawMessage || 'Unable to delete message.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function send() {
+    const rawDraft = draft.trim();
+    if ((!rawDraft && !attachment) || busy || uploading) return;
+    setBusy(true);
+    setUploading(Boolean(attachment));
+    setError('');
+    try {
+      if (target?.kind === 'edit') {
+        await groupsClient.editDirectMessage({ peerId, messageId: target.message.messageId, body: rawDraft });
+        setTarget(undefined);
+        setDraft('');
+        await load();
+        onMessageSent?.();
+        return;
+      }
+      let photoId: string | undefined;
+      const body = rawDraft;
+
+      if (attachment) {
+        photoId = await uploadChatPhotoDraft({
+          draft: attachment,
+          peerId,
+          onProgress: next => setAttachment(next),
+        });
+      }
+
+      const replyTo = target?.message.messageId;
+      if (!retryRef.current || retryRef.current.replyTo !== replyTo || retryRef.current.body !== body || retryRef.current.photoId !== photoId) {
+        retryRef.current = { id: crypto.randomUUID(), body, photoId, replyTo };
       }
       await groupsClient.sendDirectMessage({
         peerId,
         messageId: retryRef.current.id,
         body,
+        photoId,
+        replyTo,
       });
       retryRef.current = undefined;
+      setTarget(undefined);
       setDraft('');
+      clearAttachment();
       await load();
       onMessageSent?.();
     } catch (reason) {
-      setError(ConnectError.from(reason).rawMessage || 'Unable to send message.');
+      setError(
+        reason instanceof ConnectError
+          ? reason.rawMessage || 'Unable to send message.'
+          : reason instanceof Error
+            ? reason.message
+            : 'Unable to send message.',
+      );
     } finally {
       setBusy(false);
+      setUploading(false);
     }
   }
+
+  const canSend = !busy && !uploading && Boolean(draft.trim() || attachment);
 
   return (
     <section className={chatStyles.chatPanel} aria-label={`Direct messages with ${peerName}`}>
@@ -146,6 +269,8 @@ export function DirectChatPanel({
             Boolean(older) &&
             older!.authorId === m.authorId &&
             curDate.getTime() - oldDate!.getTime() < 5 * 60_000;
+          const invite = groupInviteToken(m.body);
+
           return (
             <div key={m.messageId}>
               {showDay && !Number.isNaN(curDate.valueOf()) && (
@@ -176,7 +301,7 @@ export function DirectChatPanel({
                 )}
                 <div>
                   {!burst && (
-                    <>
+                    <div className={chatStyles.authorRow}>
                       <button
                         type="button"
                         style={{ padding: 0, color: 'var(--ink)', fontWeight: 700, fontSize: 15 }}
@@ -188,13 +313,30 @@ export function DirectChatPanel({
                       >
                         {m.author}
                       </button>
-                      {m.mine && <span className={`${socialStyles.chip} ${socialStyles.chipAccent}`} style={{ marginLeft: 6 }}>You</span>}{' '}
+                      {m.mine && (
+                        <span className={`${socialStyles.chip} ${socialStyles.chipAccent}`}>
+                          You
+                        </span>
+                      )}
                       <time dateTime={m.createdAt}>
                         {curDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                       </time>
-                    </>
+                    </div>
                   )}
-                  <p>{m.body}</p>
+                  {m.replyTo && <blockquote>{previewMessageBody(m.quote) || 'Message unavailable'}</blockquote>}
+                  {m.photoId && <ChatPhotoAttachment key={m.photoId} peerId={peerId} photoId={m.photoId} />}
+                  {(!m.photoId || m.body !== 'Photo') ? (
+                    invite ? <a href={groupInviteLink('', invite)}>Join group from invite</a> : <p>{previewMessageBody(m.body)}</p>
+                  ) : null}
+                  {m.edited && <small>Edited</small>}
+                  <details className={chatStyles.actions}>
+                    <summary aria-label="Message options" style={{ cursor: 'pointer', width: 'fit-content' }}>•••</summary>
+                    <button type="button" disabled={busy} onClick={() => beginAction('reply', m)}>Reply</button>
+                    {m.mine && <button type="button" disabled={busy} onClick={() => beginAction('edit', m)}>Edit</button>}
+                    {m.canDelete && <button type="button" disabled={busy} onClick={() => {
+                      if (window.confirm('Delete this message?')) void deleteMessage(m.messageId);
+                    }}>Delete</button>}
+                  </details>
                 </div>
               </div>
             </div>
@@ -204,6 +346,39 @@ export function DirectChatPanel({
 
       <div className={chatStyles.composerWrap}>
         {error && <p role="alert" style={{ color: '#ffb4b6', fontSize: 13, marginBottom: 6 }}>{error}</p>}
+        {attachment && (
+          <div className={mediaStyles.draftBar}>
+            <img
+              src={attachment.previewUrl}
+              alt={attachment.file.name}
+              className={mediaStyles.draftThumb}
+            />
+            <div className={mediaStyles.draftMeta}>
+              <strong>
+                {uploading
+                  ? 'Sending photo…'
+                  : attachment.file.name}
+              </strong>
+              <small>Private attachment in this direct message</small>
+            </div>
+            <div className={mediaStyles.draftActions}>
+              {error && !uploading && (
+                <button type="button" className={mediaStyles.draftRetry} onClick={() => void send()}>
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                className={mediaStyles.draftRemove}
+                aria-label="Remove attachment"
+                disabled={busy}
+                onClick={clearAttachment}
+              >
+                ✕
+              </button>
+            </div>
+          </div>
+        )}
         <form
           className={chatStyles.composer}
           onSubmit={e => {
@@ -211,12 +386,36 @@ export function DirectChatPanel({
             void send();
           }}
         >
+          <input
+            ref={fileInputRef}
+            type="file"
+            hidden
+            accept={ALLOWED_CHAT_IMAGE_TYPES.join(',')}
+            onChange={handleFileChange}
+          />
+          <button
+            type="button"
+            className={mediaStyles.attachBtn}
+            aria-label="Attach photo"
+            title="Send photo in DM"
+            disabled={busy || uploading || target?.kind === 'edit'}
+            onClick={() => fileInputRef.current?.click()}
+          >
+            +
+          </button>
+          {target && (
+            <div>
+              {target.kind === 'edit' ? 'Editing message' : `Replying to ${target.message.author}`}
+              <button type="button" disabled={busy} onClick={cancelAction}>Cancel</button>
+            </div>
+          )}
           <textarea
+            ref={composerRef}
             rows={1}
             maxLength={2000}
-            aria-label={`Message ${peerName}`}
-            placeholder={`Message @${peerName}`}
-            readOnly={busy}
+            aria-label={attachment ? 'Optional caption' : `Message ${peerName}`}
+            placeholder={attachment ? 'Add a caption (optional)…' : `Message @${peerName}`}
+            readOnly={busy || uploading}
             value={draft}
             onChange={e => setDraft(e.target.value)}
             onKeyDown={e => {
@@ -226,8 +425,8 @@ export function DirectChatPanel({
               }
             }}
           />
-          <button type="submit" disabled={busy || !draft.trim()} className={chatStyles.sendBtn}>
-            Send
+          <button type="submit" disabled={!canSend} className={chatStyles.sendBtn}>
+            {uploading ? 'Sending…' : 'Send'}
           </button>
         </form>
       </div>

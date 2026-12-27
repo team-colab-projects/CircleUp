@@ -15,7 +15,7 @@ import {
   View,
 } from 'react-native';
 import { randomUUID } from 'expo-crypto';
-import { useChat } from '@circleup/circles';
+import { previewMessageBody, useChat } from '@circleup/circles';
 import { ConnectError } from '@connectrpc/connect';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 import { groupsClient, mediaClient, transport } from '../auth/grpc';
@@ -23,7 +23,6 @@ import { DiscordAvatar, DiscordIconButton } from '../../components/discord-ui';
 import { mobileColors as c } from '../mobile-styles';
 
 const MEDIA_TOKEN_RE = /^\[\[media:([0-9a-f-]{36})\]\]$/i;
-const GIF_TOKEN_RE = /^\[\[gif:(https?:\/\/\S+)\]\]$/i;
 
 function rewriteStorageUrl(url: string): string {
   const grpcUrl = process.env.EXPO_PUBLIC_GRPC_URL?.trim() ?? '';
@@ -103,7 +102,6 @@ export function CircleChat({
   const [menuMessage, setMenuMessage] = useState<ChatEntry>();
   const [inputHeight, setInputHeight] = useState(40);
   const [attachOpen, setAttachOpen] = useState(false);
-  const [gifUrl, setGifUrl] = useState('');
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState('');
   const [mediaMap, setMediaMap] = useState<Record<string, { url: string; thumbnail: string }>>({});
@@ -158,7 +156,7 @@ export function CircleChat({
     list.current?.scrollToOffset({ offset: 0, animated: true });
   }
 
-  async function handlePickPhotoOrGif() {
+  async function handlePickPhoto() {
     setUploadError('');
     setAttachOpen(false);
     try {
@@ -172,14 +170,14 @@ export function CircleChat({
       const blob = await (await fetch(asset.uri)).blob();
       const rawMime = asset.mimeType || blob.type || 'image/jpeg';
       const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
-      if (!['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mime)) {
-        setUploadError('Choose a JPEG, PNG, WebP, or GIF image.');
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(mime)) {
+        setUploadError('Choose a JPEG, PNG, or WebP image.');
         return;
       }
       const created = await mediaClient.createUpload(
         {
           groupId,
-          filename: asset.fileName || (mime === 'image/gif' ? 'chat.gif' : 'chat.jpg'),
+          filename: asset.fileName || 'chat.jpg',
           sizeBytes: BigInt(blob.size),
           contentType: mime,
         },
@@ -213,23 +211,13 @@ export function CircleChat({
     }
   }
 
-  async function handleSendGifUrl() {
-    const trimmed = gifUrl.trim();
-    if (!/^https?:\/\/\S+/i.test(trimmed)) {
-      setUploadError('Enter a valid http(s) GIF URL.');
-      return;
+  async function handleSendComposer() {
+    if (chat.busy || uploading) return;
+    if (chat.target?.kind !== 'edit') {
+      list.current?.scrollToOffset({ offset: 0, animated: true });
     }
-    setUploadError('');
-    setUploading(true);
-    try {
-      await sendRawBody(`[[gif:${trimmed}]]`);
-      setGifUrl('');
-      setAttachOpen(false);
-    } catch (reason) {
-      setUploadError(reason instanceof Error ? reason.message : 'Unable to send GIF.');
-    } finally {
-      setUploading(false);
-    }
+    setInputHeight(40);
+    await chat.submit();
   }
 
   function openActions(m: ChatEntry) {
@@ -272,25 +260,9 @@ export function CircleChat({
         />
       );
     }
-    const gifMatch = trimmed.match(GIF_TOKEN_RE);
-    if (gifMatch) {
-      return (
-        <View style={s.gifWrap}>
-          <Image
-            source={{ uri: gifMatch[1]! }}
-            style={s.inlineMedia}
-            contentFit="cover"
-            transition={150}
-          />
-          <View style={s.gifBadge}>
-            <Text style={s.gifBadgeText}>GIF</Text>
-          </View>
-        </View>
-      );
-    }
     return (
       <Text style={s.body} selectable>
-        {m.body}
+        {previewMessageBody(m.body)}
         {m.edited ? <Text style={s.edited}>  (edited)</Text> : null}
       </Text>
     );
@@ -450,7 +422,7 @@ export function CircleChat({
         {uploading ? (
           <View style={s.uploadingBanner}>
             <ActivityIndicator size="small" color={c.primary} />
-            <Text style={s.uploadingText}>Uploading photo / GIF…</Text>
+            <Text style={s.uploadingText}>Uploading photo…</Text>
           </View>
         ) : null}
 
@@ -474,7 +446,7 @@ export function CircleChat({
               {chat.target.kind === 'edit'
                 ? 'Editing message'
                 : `Replying to ${chat.target.message.author}`}
-              {chat.target.message.body ? ` · ${chat.target.message.body}` : ''}
+              {chat.target.message.body ? ` · ${previewMessageBody(chat.target.message.body)}` : ''}
             </Text>
             <DiscordIconButton
               name="x"
@@ -486,10 +458,11 @@ export function CircleChat({
           </View>
         ) : null}
 
+
         <View style={s.composer}>
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel="Attach photo or GIF"
+            accessibilityLabel="Attach photo"
             disabled={uploading || chat.busy}
             onPress={() => {
               Keyboard.dismiss();
@@ -506,7 +479,9 @@ export function CircleChat({
             maxLength={2000}
             style={[s.input, { height: inputHeight }]}
             placeholder={
-              chat.target?.kind === 'edit' ? 'Edit your message…' : 'Message #chat'
+              chat.target?.kind === 'edit'
+                ? 'Edit your message…'
+                : 'Message #chat'
             }
             placeholderTextColor={c.secondary}
             accessibilityLabel="Message"
@@ -526,13 +501,7 @@ export function CircleChat({
               !canSend && s.sendBtnDisabled,
               pressed && canSend && { opacity: 0.85, transform: [{ scale: 0.96 }] },
             ]}
-            onPress={() => {
-              if (chat.target?.kind !== 'edit') {
-                list.current?.scrollToOffset({ offset: 0, animated: true });
-              }
-              setInputHeight(40);
-              void chat.submit();
-            }}
+            onPress={() => void handleSendComposer()}
           >
             <Feather
               name={chat.target?.kind === 'edit' ? 'check' : 'send'}
@@ -544,7 +513,7 @@ export function CircleChat({
         </View>
       </View>
 
-      {/* Photo / GIF Attachment Modal */}
+      {/* Photo Attachment Modal */}
       <Modal
         visible={attachOpen}
         transparent
@@ -554,47 +523,26 @@ export function CircleChat({
         <Pressable style={s.sheetBackdrop} onPress={() => setAttachOpen(false)}>
           <Pressable style={s.sheet} onPress={() => undefined}>
             <View style={s.sheetHandle} />
-            <Text style={s.sheetTitle}>Send Photo or GIF</Text>
+            <Text style={s.sheetTitle}>Send Photo</Text>
 
             <Pressable
               accessibilityRole="button"
-              onPress={() => void handlePickPhotoOrGif()}
+              onPress={() => void handlePickPhoto()}
               style={({ pressed }) => [s.attachOption, pressed && s.sheetActionPressed]}
             >
               <View style={[s.attachIcon, { backgroundColor: c.primary }]}>
                 <Feather name="image" size={20} color="#FFFFFF" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={s.sheetActionText}>Choose Photo or GIF</Text>
+                <Text style={s.sheetActionText}>Choose Photo</Text>
                 <Text style={s.edited}>Pick from your device gallery</Text>
               </View>
             </Pressable>
 
-            <View style={s.gifBox}>
-              <Text style={s.gifLabel}>OR PASTE A GIF URL</Text>
-              <View style={s.gifRow}>
-                <TextInput
-                  style={s.gifInput}
-                  placeholder="https://media.tenor.com/....gif"
-                  placeholderTextColor={c.secondary}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  value={gifUrl}
-                  onChangeText={setGifUrl}
-                />
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={!gifUrl.trim() || uploading}
-                  onPress={() => void handleSendGifUrl()}
-                  style={[s.gifSendBtn, (!gifUrl.trim() || uploading) && { opacity: 0.45 }]}
-                >
-                  <Text style={s.gifSendText}>Send</Text>
-                </Pressable>
-              </View>
-            </View>
           </Pressable>
         </Pressable>
       </Modal>
+
 
       {/* Message Action Sheet */}
       <Modal
@@ -615,10 +563,8 @@ export function CircleChat({
                   </Text>
                   <Text style={s.sheetPreviewBody} numberOfLines={2}>
                     {MEDIA_TOKEN_RE.test(menuMessage.body.trim())
-                      ? 'Photo / GIF'
-                      : GIF_TOKEN_RE.test(menuMessage.body.trim())
-                        ? 'GIF'
-                        : menuMessage.body}
+                      ? 'Photo'
+                      : previewMessageBody(menuMessage.body)}
                   </Text>
                 </View>
               </View>
@@ -650,9 +596,8 @@ export function CircleChat({
                 <Text style={s.sheetActionText}>Reply</Text>
               </Pressable>
 
-              {menuMessage?.mine &&
-              !MEDIA_TOKEN_RE.test(menuMessage.body.trim()) &&
-              !GIF_TOKEN_RE.test(menuMessage.body.trim()) ? (
+              {menuMessage?.mine && !menuMessage.photoId &&
+              !MEDIA_TOKEN_RE.test(menuMessage.body.trim()) ? (
                 <Pressable
                   accessibilityRole="button"
                   disabled={chat.busy}
@@ -753,17 +698,6 @@ const s = StyleSheet.create({
     marginTop: 4,
     backgroundColor: c.dock,
   },
-  gifWrap: { position: 'relative', alignSelf: 'flex-start' },
-  gifBadge: {
-    position: 'absolute',
-    left: 8,
-    bottom: 8,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 4,
-    backgroundColor: 'rgba(0, 0, 0, 0.72)',
-  },
-  gifBadgeText: { color: '#FFFFFF', fontSize: 10, fontWeight: '700' },
   moreBtn: {
     width: 28,
     height: 28,
@@ -893,34 +827,6 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  gifBox: {
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: c.dock,
-    borderWidth: 1,
-    borderColor: c.divider,
-    gap: 8,
-  },
-  gifLabel: { color: c.secondary, fontSize: 11, fontWeight: '700', letterSpacing: 0.6 },
-  gifRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  gifInput: {
-    flex: 1,
-    minHeight: 40,
-    borderRadius: 10,
-    backgroundColor: c.input,
-    color: c.ink,
-    fontSize: 13,
-    paddingHorizontal: 10,
-  },
-  gifSendBtn: {
-    minHeight: 40,
-    paddingHorizontal: 16,
-    borderRadius: 10,
-    backgroundColor: c.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gifSendText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
   sheetPreview: {
     flexDirection: 'row',
     alignItems: 'center',

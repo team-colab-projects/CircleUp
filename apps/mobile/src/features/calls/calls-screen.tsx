@@ -4,11 +4,13 @@ import {
   LiveKitRoom,
   VideoTrack,
   isTrackReference,
+  useConnectionState,
   useLocalParticipant,
+  useParticipants,
   useTracks,
 } from '@livekit/react-native';
-import { Track } from 'livekit-client';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ConnectionState, Track } from 'livekit-client';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Linking,
   PermissionsAndroid,
@@ -32,6 +34,8 @@ import { callsClient, groupsClient } from '../auth/grpc';
 import { DiscordAvatar, DiscordIconButton } from '../../components/discord-ui';
 import { mobileColors, sharedStyles as styles } from '../mobile-styles';
 
+const audioCapture = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
+
 function resolveLiveKitUrl(serverUrl?: string): string {
   if (!serverUrl) return '';
   // If backend returned localhost/127.0.0.1, rewrite to the gateway host IP so physical phones can reach LiveKit on LAN.
@@ -44,31 +48,26 @@ function resolveLiveKitUrl(serverUrl?: string): string {
   return serverUrl;
 }
 
-function statusLabel(status: CallStatus): string {
-  switch (status) {
-    case CallStatus.PENDING:
-      return 'Ringing';
-    case CallStatus.ACTIVE:
-      return 'Active';
-    case CallStatus.ENDED:
-      return 'Ended';
-    case CallStatus.CANCELLED:
-      return 'Cancelled';
-    default:
-      return 'Unknown';
-  }
-}
-
 function typeLabel(type: CallType): string {
   return type === CallType.VIDEO ? 'Video' : 'Voice';
 }
 
 type PermissionStateLabel = 'prompt' | 'granted' | 'denied';
 
+export interface MobileVoiceMember {
+  userId: string;
+  displayName: string;
+  isSelf: boolean;
+  speaking: boolean;
+  muted?: boolean;
+  cameraOn?: boolean;
+}
+
 export interface MobileIncomingCall {
   callId: string;
   groupId: string;
   groupName?: string;
+  peerId?: string;
   callerLabel: string;
   type: CallType;
 }
@@ -76,17 +75,17 @@ export interface MobileIncomingCall {
 interface ActiveCallView {
   callId: string;
   type: CallType;
-  status: CallStatus;
-  maxParticipants: number;
+  hostId?: string;
   startedAtMs: number;
   participants: CallSummary['participants'];
+  status?: CallStatus;
 }
 
 function LiveKitStageContent({
   groupName,
   callType,
   timer,
-  maxParticipants,
+  ringing,
   currentUserId,
   memberNames,
   fallbackParticipants,
@@ -101,11 +100,16 @@ function LiveKitStageContent({
   onToggleCam,
   onToggleSpeaker,
   onHangUp,
+  onEndCall,
+  onRetryMic,
+  onLiveMembersChange,
+  permissionDenied,
+  isGroupVoice,
 }: {
   groupName: string;
   callType: CallType;
   timer: string;
-  maxParticipants: number;
+  ringing?: boolean;
   currentUserId?: string;
   memberNames: Record<string, string>;
   fallbackParticipants: Array<{ id: string; name: string; isSelf: boolean }>;
@@ -120,15 +124,39 @@ function LiveKitStageContent({
   onToggleCam: () => Promise<boolean>;
   onToggleSpeaker: () => void;
   onHangUp: () => void;
+  onEndCall?: () => void;
+  onRetryMic?: () => void;
+  onLiveMembersChange?: (members: MobileVoiceMember[]) => void;
+  permissionDenied: boolean;
+  isGroupVoice: boolean;
 }) {
   const { localParticipant } = useLocalParticipant();
+  const connectionState = useConnectionState();
+  const participants = useParticipants();
   const cameraTracks = useTracks([Track.Source.Camera], { onlySubscribed: false });
+
+  useEffect(() => {
+    if (!onLiveMembersChange) return;
+    const mapped: MobileVoiceMember[] = participants.map(p => {
+      const isSelf = Boolean(p.isLocal || (currentUserId && p.identity === currentUserId));
+      const camPub = p.getTrackPublication(Track.Source.Camera);
+      return {
+        userId: p.identity || (isSelf ? currentUserId || 'self' : 'unknown'),
+        displayName: memberNames[p.identity] || p.name || (isSelf ? 'You' : p.identity.slice(0, 8)),
+        isSelf,
+        speaking: p.isSpeaking,
+        muted: isSelf ? !micEnabled : !p.isMicrophoneEnabled,
+        cameraOn: isSelf ? camEnabled : Boolean(camPub && camPub.track && !camPub.isMuted),
+      };
+    });
+    onLiveMembersChange(mapped);
+  }, [camEnabled, currentUserId, memberNames, micEnabled, onLiveMembersChange, participants]);
 
   // Sync local mic/camera hardware with UI toggle buttons.
   const handleMicPress = async () => {
     const nextEnabled = await onToggleMic();
     try {
-      await localParticipant.setMicrophoneEnabled(nextEnabled);
+      await localParticipant.setMicrophoneEnabled(nextEnabled, audioCapture);
     } catch {
       // Permission or device error already surfaced by parent.
     }
@@ -234,7 +262,7 @@ function LiveKitStageContent({
 
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel={speakerOn ? 'Speaker on' : 'Speaker off'}
+        accessibilityLabel={speakerOn ? 'Turn speaker off' : 'Turn speaker on'}
         accessibilityState={{ selected: speakerOn }}
         style={[cs.roundBtn, speakerOn && cs.roundBtnActive]}
         onPress={onToggleSpeaker}
@@ -246,17 +274,41 @@ function LiveKitStageContent({
         />
       </Pressable>
 
+      <View style={cs.leaveSeparator} />
+
       <Pressable
         accessibilityRole="button"
-        accessibilityLabel="Hang up"
+        accessibilityLabel="Leave"
         disabled={pending}
         style={cs.hangUp}
         onPress={onHangUp}
       >
         <Feather name="phone-off" size={20} color="#FFFFFF" />
       </Pressable>
+
+      {!isGroupVoice && onEndCall ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="End call"
+          disabled={pending}
+          style={cs.roundBtn}
+          onPress={onEndCall}
+        >
+          <Feather name="phone-missed" size={19} color={mobileColors.danger} accessible={false} />
+        </Pressable>
+      ) : null}
     </View>
   );
+
+  const statusLabel = ringing
+    ? 'Calling…'
+    : connectionState === ConnectionState.Connecting
+      ? 'Connecting…'
+      : connectionState === ConnectionState.Reconnecting
+        ? 'Reconnecting…'
+        : isGroupVoice
+          ? 'Connected'
+          : timer;
 
   return (
     <View style={cs.stage}>
@@ -274,12 +326,7 @@ function LiveKitStageContent({
           </Text>
           <View style={cs.callTime}>
             <View style={cs.liveDot} />
-            <Text style={cs.timer}>{timer}</Text>
-            {!split ? (
-              <Text style={cs.roomChip}>
-                · {tiles.length}/{maxParticipants}
-              </Text>
-            ) : null}
+            <Text style={cs.timer}>{statusLabel}</Text>
           </View>
         </View>
       </View>
@@ -289,6 +336,18 @@ function LiveKitStageContent({
           <Text accessibilityRole="alert" style={styles.errorText}>
             {error}
           </Text>
+          {permissionDenied ? (
+            <View style={cs.errorActions}>
+              <Pressable accessibilityRole="button" style={cs.outlineButton} onPress={() => void Linking.openSettings()}>
+                <Text style={cs.outlineText}>Open device settings</Text>
+              </Pressable>
+              {onRetryMic ? (
+                <Pressable accessibilityRole="button" style={cs.outlineButton} onPress={onRetryMic}>
+                  <Text style={cs.outlineText}>Retry mic</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null}
         </View>
       ) : null}
 
@@ -313,9 +372,8 @@ function LiveKitStageContent({
                   ) : (
                     <DiscordAvatar
                       name={tile.name}
-                      size={split ? 38 : 64}
-                      online={tile.isSelf ? !muted : true}
-                      dotBorderColor={mobileColors.surface}
+                      size={split ? 34 : 56}
+                      color={mobileColors.selected}
                     />
                   )}
                   <View style={cs.tileNamePill}>
@@ -354,40 +412,54 @@ function LiveKitStageContent({
 
 export function CallsScreen({
   accessToken,
-  groupId,
+  groupId = '',
+  peerId,
   groupName,
   currentUserId,
   featureEnabled = true,
-  maxParticipantsLimit = 8,
-  maxDurationSecondsLimit = 3600,
   split = false,
   onSplitChange,
   onActiveChange,
+  onBusyChange,
   onIncomingCall,
+  onLeaveToChat,
+  onJoinErrorChange,
+  onLiveMembersChange,
+  joinRequestId,
   autoJoinCallId,
+  autoJoinCallType,
+  autoStartCallType,
   onAutoJoinConsumed,
 }: {
   accessToken: string;
-  groupId: string;
+  groupId?: string;
+  peerId?: string;
   groupName: string;
   currentUserId?: string;
   featureEnabled?: boolean;
-  maxParticipantsLimit?: number;
-  maxDurationSecondsLimit?: number;
   split?: boolean;
   onSplitChange?: (split: boolean) => void;
   onActiveChange?: (active: boolean) => void;
+  onBusyChange?: (busy: boolean) => void;
   onIncomingCall?: (call: MobileIncomingCall | undefined) => void;
+  onLeaveToChat?: () => void;
+  onJoinErrorChange?: (error: string) => void;
+  onLiveMembersChange?: (members: MobileVoiceMember[]) => void;
+  joinRequestId?: number;
   autoJoinCallId?: string;
+  autoJoinCallType?: CallType;
+  autoStartCallType?: CallType;
   onAutoJoinConsumed?: () => void;
 }) {
   const [calls, setCalls] = useState<CallSummary[]>([]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
   const [activeCall, setActiveCall] = useState<ActiveCallView>();
+  const activeCallId = activeCall?.callId;
   const [memberNames, setMemberNames] = useState<Record<string, string>>({});
   const [livekit, setLivekit] = useState<LiveKitConnection>();
   const [micEnabled, setMicEnabled] = useState(true);
   const [camEnabled, setCamEnabled] = useState(false);
-  const [speakerOn, setSpeakerOn] = useState(true);
+  const [speakerOn, setSpeakerOn] = useState(false);
   const [micPermission, setMicPermission] = useState<PermissionStateLabel>('prompt');
   const [camPermission, setCamPermission] = useState<PermissionStateLabel>('prompt');
   const [pending, setPending] = useState(false);
@@ -397,19 +469,36 @@ export function CallsScreen({
 
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
+  const autoStarted = useRef(false);
+  const joiningRef = useRef(false);
+  const handledJoinRequestRef = useRef(0);
   useEffect(() => {
-    onActiveChange?.(Boolean(activeCall));
-  }, [activeCall, onActiveChange]);
+    onBusyChange?.(pending);
+  }, [onBusyChange, pending]);
 
   useEffect(() => {
-    if (!activeCall) return;
+    onJoinErrorChange?.(error);
+  }, [error, onJoinErrorChange]);
+
+  useEffect(() => {
+    if (peerId) setMemberNames({ [peerId]: groupName });
+  }, [groupName, peerId]);
+
+  useEffect(() => {
+    onActiveChange?.(Boolean(activeCallId));
+    return () => onActiveChange?.(false);
+  }, [activeCallId, onActiveChange]);
+
+  useEffect(() => {
+    if (!activeCallId) return;
+    setNow(Date.now());
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
-  }, [activeCall]);
+  }, [activeCallId]);
 
   // Manage LiveKit native AudioSession lifecycle during active call.
   useEffect(() => {
-    if (!activeCall) return;
+    if (!activeCallId) return;
     let started = false;
     void (async () => {
       try {
@@ -424,7 +513,7 @@ export function CallsScreen({
         void AudioSession.stopAudioSession().catch(() => undefined);
       }
     };
-  }, [activeCall?.callId]);
+  }, [activeCallId]);
 
   useEffect(() => {
     if (!groupId) return;
@@ -475,7 +564,7 @@ export function CallsScreen({
       }
 
       if (!micOk || (wantVideo && !camOk)) {
-        setError('Microphone/camera permission is required for calls. Enable access in device Settings.');
+        setError('Microphone permission is blocked. Enable access in device settings and tap Retry mic.');
         return false;
       }
       return true;
@@ -512,26 +601,27 @@ export function CallsScreen({
   }, [camEnabled, camPermission, requestCallPermissions]);
 
   const loadCalls = useCallback(async () => {
-    if (!groupId) {
+    if (!groupId && !peerId) {
       setCalls([]);
       return;
     }
     try {
       const headers = { Authorization: `Bearer ${accessToken}` };
-      const res = await callsClient.listCalls({ groupId, page: { limit: 25 } }, { headers });
+      const res = await callsClient.listCalls({ groupId, peerId, page: { limit: 25 } }, { headers });
       setCalls(res.calls);
-      setError('');
 
-      if (activeCall) {
-        const latest = res.calls.find(c => c.callId === activeCall.callId);
-        if (latest && latest.status === CallStatus.ENDED) {
+      if (activeCallId) {
+        const latest = res.calls.find(c => c.callId === activeCallId);
+        if (latest && (latest.status === CallStatus.ENDED || latest.status === CallStatus.CANCELLED)) {
           setActiveCall(undefined);
           setLivekit(undefined);
+          if (peerId) setNotice('Call ended.');
         } else if (latest) {
           setActiveCall(prev =>
             prev
               ? {
                   ...prev,
+                  hostId: latest.createdById,
                   status: latest.status,
                   participants: latest.participants.length ? latest.participants : prev.participants,
                 }
@@ -543,9 +633,10 @@ export function CallsScreen({
       const ringing = res.calls.find(
         c =>
           (c.status === CallStatus.PENDING || c.status === CallStatus.ACTIVE) &&
+          c.callId !== activeCallId && !dismissed.includes(c.callId) &&
           (!currentUserId || c.createdById !== currentUserId),
       );
-      if (ringing && ringing.callId !== activeCall?.callId && onIncomingCall) {
+      if (ringing && onIncomingCall) {
         onIncomingCall({
           callId: ringing.callId,
           groupId: ringing.groupId,
@@ -553,13 +644,13 @@ export function CallsScreen({
           callerLabel: memberNames[ringing.createdById] || ringing.createdById.slice(0, 8),
           type: ringing.type,
         });
-      } else if ((!ringing || ringing.callId === activeCall?.callId) && onIncomingCall) {
+      } else if (onIncomingCall) {
         onIncomingCall(undefined);
       }
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage);
     }
-  }, [accessToken, activeCall, currentUserId, groupId, groupName, memberNames, onIncomingCall]);
+  }, [accessToken, activeCallId, currentUserId, dismissed, groupId, groupName, peerId, memberNames, onIncomingCall]);
 
   useEffect(() => {
     void loadCalls();
@@ -568,14 +659,15 @@ export function CallsScreen({
   }, [loadCalls]);
 
   const joinCallById = useCallback(
-    async (callId: string) => {
+    async (callId: string, requestedType?: CallType) => {
       if (!callId || pending) return;
       setPending(true);
       setError('');
       setNotice('');
       try {
         const existing = calls.find(c => c.callId === callId);
-        const wantVideo = existing ? existing.type === CallType.VIDEO : camEnabled;
+        const preferredType = requestedType ?? existing?.type;
+        const wantVideo = preferredType ? preferredType === CallType.VIDEO : camEnabled;
         const ok = await requestCallPermissions(wantVideo);
         if (!ok) {
           setPending(false);
@@ -597,9 +689,9 @@ export function CallsScreen({
         setActiveCall({
           callId,
           type: detailCall?.type ?? existing?.type ?? (wantVideo ? CallType.VIDEO : CallType.AUDIO),
-          status: detailCall?.status ?? joined.status,
-          maxParticipants: detailCall?.maxParticipants ?? maxParticipantsLimit,
+          hostId: detailCall?.createdById ?? existing?.createdById,
           startedAtMs,
+          status: joined.status,
           participants: detailCall?.participants ?? [],
         });
         setLivekit(joined.livekit);
@@ -614,70 +706,135 @@ export function CallsScreen({
         setPending(false);
       }
     },
-    [accessToken, calls, camEnabled, loadCalls, maxParticipantsLimit, onIncomingCall, onSplitChange, pending, requestCallPermissions],
+    [accessToken, calls, camEnabled, loadCalls, onIncomingCall, onSplitChange, pending, requestCallPermissions],
   );
 
   useEffect(() => {
     if (autoJoinCallId) {
-      void joinCallById(autoJoinCallId);
+      void joinCallById(autoJoinCallId, autoJoinCallType);
       onAutoJoinConsumed?.();
     }
-  }, [autoJoinCallId, joinCallById, onAutoJoinConsumed]);
+  }, [autoJoinCallId, autoJoinCallType, joinCallById, onAutoJoinConsumed]);
 
-  async function handleStartCall(type: CallType) {
-    if (!groupId || pending || !featureEnabled) return;
-    const wantVideo = type === CallType.VIDEO;
+  const handleStartCall = useCallback(async (type: CallType, allowMutedOnDeny = false) => {
+    if ((!groupId && !peerId) || joiningRef.current || !featureEnabled) return;
+    const isGroupVoice = !peerId;
+    const wantVideo = isGroupVoice ? false : type === CallType.VIDEO;
+    joiningRef.current = true;
     setPending(true);
     setError('');
     setNotice('');
     try {
       const ok = await requestCallPermissions(wantVideo);
-      if (!ok) {
+      if (!ok && !allowMutedOnDeny) {
         setPending(false);
+        joiningRef.current = false;
         return;
       }
 
-      const started = await callsClient.startCall({ groupId, type }, { headers: authHeaders });
-      const joined = await callsClient.joinCall({ callId: started.callId }, { headers: authHeaders });
+      const headers = { Authorization: 'Bearer ' + accessToken };
+      let callId = '';
+      let joinedLivekit: LiveKitConnection | undefined;
+      let joinedStatus: CallStatus = CallStatus.ACTIVE;
+
+      const startAndJoin = async () => {
+        const started = await callsClient.startCall({ groupId, peerId, type: isGroupVoice ? CallType.AUDIO : type }, { headers });
+        const joined = await callsClient.joinCall({ callId: started.callId }, { headers });
+        callId = started.callId;
+        joinedLivekit = joined.livekit;
+        joinedStatus = joined.status;
+      };
+
+      try {
+        await startAndJoin();
+      } catch (err) {
+        if (isGroupVoice && err instanceof ConnectError) {
+          await startAndJoin();
+        } else {
+          throw err;
+        }
+      }
+
       let detailCall: CallSummary | undefined;
       try {
-        const detail = await callsClient.getCall({ callId: started.callId }, { headers: authHeaders });
+        const detail = await callsClient.getCall({ callId }, { headers });
         detailCall = detail.call;
       } catch {
         // Fallback to started/joined response if GetCall fails.
       }
       setActiveCall({
-        callId: started.callId,
-        type: detailCall?.type ?? type,
-        status: detailCall?.status ?? joined.status,
-        maxParticipants: detailCall?.maxParticipants ?? started.maxParticipants,
+        callId,
+        type: detailCall?.type ?? (isGroupVoice ? CallType.AUDIO : type),
+        hostId: detailCall?.createdById ?? currentUserId,
         startedAtMs: Date.now(),
+        status: joinedStatus,
         participants: detailCall?.participants ?? [],
       });
-      setLivekit(joined.livekit);
-      setMicEnabled(true);
+      setLivekit(joinedLivekit);
+      setMicEnabled(ok);
       setCamEnabled(wantVideo);
       onIncomingCall?.(undefined);
       onSplitChange?.(false);
       await loadCalls();
     } catch (reason) {
-      setError(ConnectError.from(reason).rawMessage);
+      setError(ConnectError.from(reason).rawMessage || 'Could not join call.');
     } finally {
+      joiningRef.current = false;
       setPending(false);
+    }
+  }, [accessToken, featureEnabled, groupId, peerId, currentUserId, loadCalls, onIncomingCall, onSplitChange, requestCallPermissions]);
+
+  useEffect(() => {
+    if (!peerId && joinRequestId && joinRequestId !== handledJoinRequestRef.current) {
+      handledJoinRequestRef.current = joinRequestId;
+      if (!activeCallId) {
+        void handleStartCall(CallType.AUDIO, true);
+      }
+    }
+  }, [activeCallId, handleStartCall, joinRequestId, peerId]);
+
+  useEffect(() => {
+    if (!autoStartCallType || autoStarted.current) return;
+    autoStarted.current = true;
+    void handleStartCall(autoStartCallType);
+  }, [autoStartCallType, handleStartCall]);
+
+  async function handleToggleSpeaker() {
+    setError('');
+    try {
+      const outputs = await AudioSession.getAudioOutputs();
+      const output = speakerOn
+        ? ['default', 'bluetooth', 'headset', 'earpiece'].find(candidate => outputs.includes(candidate))
+        : outputs.find(candidate => candidate === 'speaker' || candidate === 'force_speaker');
+      if (!output) {
+        setError('No alternate audio output is available. Connect headphones to change the route.');
+        return;
+      }
+      await AudioSession.selectAudioOutput(output);
+      setSpeakerOn(!speakerOn);
+    } catch {
+      setError('Unable to change the audio output. Try again.');
     }
   }
 
-  async function handleLeave() {
+  async function handleLeave(endForEveryone = false) {
     if (!activeCall || pending) return;
     setPending(true);
     setError('');
     try {
-      await callsClient.leaveCall({ callId: activeCall.callId }, { headers: authHeaders });
+      if (endForEveryone && peerId) {
+        await callsClient.endCall({ callId: activeCall.callId }, { headers: authHeaders });
+      } else {
+        await callsClient.leaveCall({ callId: activeCall.callId }, { headers: authHeaders });
+      }
       setActiveCall(undefined);
       setLivekit(undefined);
+      setSpeakerOn(false);
+      onLiveMembersChange?.([]);
       onSplitChange?.(false);
-      setNotice('Left the call.');
+      if (peerId) setNotice(endForEveryone ? 'Call ended.' : 'Left the call.');
       await loadCalls();
+      if (!peerId) onLeaveToChat?.();
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage);
     } finally {
@@ -703,7 +860,8 @@ export function CallsScreen({
     return list;
   }, [activeCall, currentUserId, memberNames]);
 
-  // ── ACTIVE CALL STAGE (LiveKit WebRTC video + audio) ──
+  const permissionDenied = micPermission === 'denied' || camPermission === 'denied';
+
   if (activeCall) {
     const elapsed = Math.max(0, Math.floor((now - activeCall.startedAtMs) / 1000));
     const timer = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`;
@@ -715,7 +873,8 @@ export function CallsScreen({
         serverUrl={serverUrl || undefined}
         token={lkToken || undefined}
         connect={Boolean(serverUrl && lkToken)}
-        audio={micEnabled}
+        options={{ audioCaptureDefaults: audioCapture }}
+        audio={micEnabled ? audioCapture : false}
         video={camEnabled}
         onError={err => setError(err.message || 'LiveKit connection error.')}
         onMediaDeviceFailure={() => setError('Unable to access camera or microphone.')}
@@ -724,7 +883,7 @@ export function CallsScreen({
           groupName={groupName}
           callType={activeCall.type}
           timer={timer}
-          maxParticipants={activeCall.maxParticipants}
+          ringing={Boolean(peerId && activeCall.status === CallStatus.PENDING)}
           currentUserId={currentUserId}
           memberNames={memberNames}
           fallbackParticipants={fallbackParticipants}
@@ -737,163 +896,118 @@ export function CallsScreen({
           speakerOn={speakerOn}
           onToggleMic={handleToggleMic}
           onToggleCam={handleToggleCam}
-          onToggleSpeaker={() => setSpeakerOn(v => !v)}
+          onToggleSpeaker={() => void handleToggleSpeaker()}
           onHangUp={() => void handleLeave()}
+          onRetryMic={() => void handleToggleMic()}
+          onLiveMembersChange={!peerId ? onLiveMembersChange : undefined}
+          permissionDenied={permissionDenied}
+          isGroupVoice={!peerId}
         />
       </LiveKitRoom>
     );
   }
 
-  // ── PRE-CALL / LOBBY VIEW ──
-  const activeRooms = calls.filter(
-    c => c.status === CallStatus.ACTIVE || c.status === CallStatus.PENDING,
+  // Group voice rooms join immediately without a pre-call lobby screen.
+  if (!peerId) {
+    return (
+      <View style={cs.stage}>
+        <View style={cs.callTop}>
+          <View style={cs.callHeading}>
+            <Text style={cs.callTitle} numberOfLines={1}>{groupName || 'Group call'}</Text>
+            <Text style={cs.timer}>{pending ? 'Connecting…' : featureEnabled ? 'Not connected' : 'Calls disabled'}</Text>
+          </View>
+        </View>
+        <View style={cs.joiningCenter}>
+          {error ? (
+            <View style={styles.errorBox}>
+              <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
+              <View style={cs.errorActions}>
+                <Pressable accessibilityRole="button" style={cs.primaryButton} onPress={() => void handleStartCall(CallType.AUDIO, true)}>
+                  <Text style={cs.primaryText}>Retry</Text>
+                </Pressable>
+                {permissionDenied ? (
+                  <Pressable accessibilityRole="button" style={cs.outlineButton} onPress={() => void Linking.openSettings()}>
+                    <Text style={cs.outlineText}>Open device settings</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            </View>
+          ) : (
+            <Text style={cs.muted}>{pending ? 'Connecting…' : 'Tap Group call in the channel list to join.'}</Text>
+          )}
+        </View>
+      </View>
+    );
+  }
+
+  const activeRooms = calls.filter(call =>
+    (call.status === CallStatus.ACTIVE || call.status === CallStatus.PENDING) && !dismissed.includes(call.callId),
   );
-  const history = calls.filter(
-    c => c.status === CallStatus.ENDED || c.status === CallStatus.CANCELLED,
-  );
-  const permissionDenied = micPermission === 'denied' || camPermission === 'denied';
 
   return (
-    <ScrollView
-      contentContainerStyle={cs.lobby}
-      keyboardShouldPersistTaps="handled"
-      showsVerticalScrollIndicator={false}
-    >
-      <View style={cs.lobbyHeader}>
-        <Text accessibilityRole="header" style={cs.title}>
-          Calls
-        </Text>
-        <Text style={cs.muted}>
-          Max {maxParticipantsLimit} · {Math.floor(maxDurationSecondsLimit / 60)}m
-        </Text>
-      </View>
-
-      {!featureEnabled ? (
-        <View style={styles.policyBanner}>
-          <Text style={styles.value}>Group calls are disabled by policy.</Text>
-        </View>
-      ) : null}
-
+    <ScrollView contentContainerStyle={cs.lobby} keyboardShouldPersistTaps="handled">
+      <Text accessibilityRole="header" style={cs.title}>{peerId ? 'Call ' + groupName : 'Calls'}</Text>
+      {!groupId && !peerId ? <Text style={cs.muted}>Select a group to start a call.</Text> : null}
+      {!featureEnabled ? <Text style={cs.muted}>Calls are disabled by policy.</Text> : null}
       {error ? (
         <View style={styles.errorBox}>
-          <Text accessibilityRole="alert" style={styles.errorText}>
-            {error}
-          </Text>
+          <Text accessibilityRole="alert" style={styles.errorText}>{error}</Text>
           {permissionDenied ? (
-            <Pressable
-              accessibilityRole="button"
-              style={[styles.secondaryButton, { marginTop: 8 }]}
-              onPress={() => void Linking.openSettings()}
-            >
-              <Text style={styles.secondaryButtonText}>Open device settings</Text>
+            <Pressable accessibilityRole="button" style={cs.outlineButton} onPress={() => void Linking.openSettings()}>
+              <Text style={cs.outlineText}>Open device settings</Text>
             </Pressable>
           ) : null}
         </View>
       ) : null}
-
-      {notice ? (
-        <View style={styles.noticeBox}>
-          <Text style={styles.noticeText}>{notice}</Text>
+      {notice ? <Text accessibilityLiveRegion="polite" style={cs.muted}>{notice}</Text> : null}
+      {featureEnabled && (groupId || peerId) && (!peerId || activeRooms.length === 0) ? (
+        <View style={cs.startActions}>
+          <Pressable accessibilityRole="button" disabled={pending}
+            style={[cs.primaryButton, pending && styles.buttonDisabled]}
+            onPress={() => void handleStartCall(CallType.AUDIO)}
+          >
+            <Text style={[cs.primaryText, cs.startText]}>{peerId ? 'Voice call' : 'Start group call'}</Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" disabled={pending}
+            style={[cs.outlineButton, pending && styles.buttonDisabled]}
+            onPress={() => void handleStartCall(CallType.VIDEO)}
+          >
+            <Text style={cs.outlineText}>Video call</Text>
+          </Pressable>
         </View>
       ) : null}
-
-      <View style={cs.startRow}>
-        <Pressable
-          accessibilityRole="button"
-          disabled={pending || !groupId || !featureEnabled}
-          onPress={() => void handleStartCall(CallType.AUDIO)}
-          style={({ pressed }) => [
-            cs.startBtn,
-            cs.startVoiceBtn,
-            (pending || !groupId || !featureEnabled) && styles.buttonDisabled,
-            pressed && { opacity: 0.85 },
-          ]}
-        >
-          <Feather name="phone" size={18} color="#FFFFFF" />
-          <Text style={cs.startBtnText}>Start voice call</Text>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          disabled={pending || !groupId || !featureEnabled}
-          onPress={() => void handleStartCall(CallType.VIDEO)}
-          style={({ pressed }) => [
-            cs.startBtn,
-            cs.startVideoBtn,
-            (pending || !groupId || !featureEnabled) && styles.buttonDisabled,
-            pressed && { opacity: 0.85 },
-          ]}
-        >
-          <Feather name="video" size={18} color="#FFFFFF" />
-          <Text style={cs.startBtnText}>Video call</Text>
-        </Pressable>
-      </View>
-
-      {activeRooms.length > 0 ? (
-        <View style={cs.section}>
-          <Text style={cs.sectionLabel}>LIVE NOW · {activeRooms.length}</Text>
-          {activeRooms.map(call => (
-            <View key={call.callId} style={cs.roomCard}>
-              <View style={cs.liveDot} />
-              <View style={{ flex: 1, minWidth: 0 }}>
-                <Text style={cs.roomTitle} numberOfLines={1}>
-                  {groupName || `${typeLabel(call.type)} call`}
-                </Text>
-                <Text style={cs.muted} numberOfLines={1}>
-                  {typeLabel(call.type)} · Started by{' '}
-                  {memberNames[call.createdById] || call.createdById.slice(0, 8)}
-                </Text>
-              </View>
-              <Pressable
-                accessibilityRole="button"
-                disabled={pending || !featureEnabled}
-                onPress={() => void joinCallById(call.callId)}
-                style={cs.joinBtn}
-              >
-                <Text style={cs.joinBtnText}>Join</Text>
-              </Pressable>
-            </View>
-          ))}
+      {activeRooms.map(call => (
+        <View key={call.callId} style={cs.roomCard}>
+          <View style={cs.roomDetails}>
+            <Text style={cs.roomTitle}>{groupName || typeLabel(call.type) + ' call'}</Text>
+            <Text style={cs.muted}>Started by {memberNames[call.createdById] || call.createdById.slice(0, 8)}</Text>
+          </View>
+          <View style={cs.roomActions}>
+            <Pressable accessibilityRole="button" disabled={pending || !featureEnabled}
+              style={[cs.primaryButton, (pending || !featureEnabled) && styles.buttonDisabled]}
+              onPress={() => void joinCallById(call.callId)}
+            >
+              <Text style={cs.primaryText}>{peerId && call.createdById === currentUserId ? 'Open' : 'Answer'}</Text>
+            </Pressable>
+            <Pressable accessibilityRole="button" disabled={pending}
+              style={[cs.outlineButton, pending && styles.buttonDisabled]}
+              onPress={() => {
+                if (peerId) {
+                  setPending(true);
+                  void callsClient.endCall({ callId: call.callId }, { headers: authHeaders }).then(loadCalls)
+                    .catch(reason => setError(ConnectError.from(reason).rawMessage))
+                    .finally(() => setPending(false));
+                } else {
+                  setDismissed(previous => [...previous, call.callId]);
+                  onIncomingCall?.(undefined);
+                }
+              }}
+            >
+              <Text style={cs.outlineText}>{peerId && call.createdById === currentUserId ? 'Cancel' : 'Decline'}</Text>
+            </Pressable>
+          </View>
         </View>
-      ) : null}
-
-      <View style={cs.section}>
-        <Text style={cs.sectionLabel}>CALL HISTORY</Text>
-        {history.length === 0 ? (
-          <View style={cs.emptyHistory}>
-            <Feather name="phone" size={22} color={mobileColors.secondary} />
-            <Text style={cs.muted}>No past calls yet.</Text>
-          </View>
-        ) : (
-          <View style={cs.historyCard}>
-            {history.map((call, idx) => (
-              <View
-                key={call.callId}
-                style={[cs.historyRow, idx < history.length - 1 && cs.historyBorder]}
-              >
-                <View style={cs.historyIcon}>
-                  <Feather
-                    name={call.type === CallType.VIDEO ? 'video' : 'phone'}
-                    size={16}
-                    color={mobileColors.body}
-                  />
-                </View>
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={cs.roomTitle}>{typeLabel(call.type)} call</Text>
-                  <Text style={cs.muted}>
-                    {call.createdAt
-                      ? new Date(Number(call.createdAt.seconds) * 1000).toLocaleString()
-                      : call.callId.slice(0, 8)}
-                  </Text>
-                </View>
-                <View style={styles.badge}>
-                  <Text style={styles.badgeText}>{statusLabel(call.status)}</Text>
-                </View>
-              </View>
-            ))}
-          </View>
-        )}
-      </View>
+      ))}
     </ScrollView>
   );
 }
@@ -908,7 +1022,7 @@ const cs = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    paddingHorizontal: 10,
+    paddingHorizontal: 12,
     paddingVertical: 8,
   },
   callHeading: { flex: 1, minWidth: 0 },
@@ -925,17 +1039,17 @@ const cs = StyleSheet.create({
     fontSize: 13,
     fontVariant: ['tabular-nums'],
   },
-  roomChip: {
-    color: mobileColors.secondary,
-    fontSize: 12,
-  },
   stageError: {
     marginHorizontal: 12,
     marginBottom: 8,
     padding: 8,
+    gap: 8,
     borderRadius: 8,
     backgroundColor: mobileColors.dangerSurface,
   },
+  errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
+  joiningCenter: { flex: 1, justifyContent: 'center', padding: 16, gap: 12 },
+  leaveSeparator: { width: 1, height: 28, backgroundColor: mobileColors.divider, marginHorizontal: 4 },
   tileGrid: {
     flex: 1,
     minHeight: 0,
@@ -956,6 +1070,7 @@ const cs = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
     padding: 8,
+    gap: 6,
   },
   tileActive: { borderColor: mobileColors.live },
   tileNamePill: {
@@ -965,8 +1080,8 @@ const cs = StyleSheet.create({
     paddingHorizontal: 8,
     paddingVertical: 4,
     borderRadius: 8,
-    backgroundColor: 'rgba(0, 0, 0, 0.58)',
-    maxWidth: '88%',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    maxWidth: '85%',
   },
   tileNameText: { color: mobileColors.text, fontSize: 12, fontWeight: '600' },
   bottomSheet: {
@@ -974,9 +1089,9 @@ const cs = StyleSheet.create({
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
     paddingTop: 10,
-    paddingBottom: 18,
+    paddingBottom: 16,
     paddingHorizontal: 16,
-    gap: 14,
+    gap: 12,
     alignItems: 'center',
   },
   sheetHandle: {
@@ -995,7 +1110,7 @@ const cs = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    paddingBottom: 10,
+    paddingBottom: 8,
   },
   roundBtn: {
     width: 48,
@@ -1015,7 +1130,7 @@ const cs = StyleSheet.create({
     alignItems: 'center',
   },
   openChatPill: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 18,
     minHeight: 36,
     borderRadius: 18,
     backgroundColor: mobileColors.input,
@@ -1024,88 +1139,46 @@ const cs = StyleSheet.create({
   },
   openChatText: { color: mobileColors.body, fontSize: 13, fontWeight: '600' },
 
-  lobby: { padding: 14, gap: 16, paddingBottom: 28 },
-  lobbyHeader: {
-    flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
-    gap: 8,
-  },
+  lobby: { padding: 12, gap: 12 },
   title: { color: mobileColors.text, fontSize: 22, fontWeight: '700' },
-  muted: { color: mobileColors.secondary, fontSize: 13 },
-  startRow: { flexDirection: 'row', gap: 10 },
-  startBtn: {
-    flex: 1,
-    minHeight: 50,
-    borderRadius: 12,
-    flexDirection: 'row',
+  muted: { color: mobileColors.mutedText, fontSize: 14 },
+  startActions: { gap: 8 },
+  primaryButton: {
+    minHeight: 46,
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: mobileColors.accent,
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 8,
+  },
+  outlineButton: {
+    minHeight: 44,
     paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderWidth: 1,
+    borderColor: mobileColors.divider,
+    borderRadius: 10,
+    backgroundColor: mobileColors.input,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
-  startVoiceBtn: { backgroundColor: mobileColors.live },
-  startVideoBtn: { backgroundColor: mobileColors.primary },
-  startBtnText: { color: '#FFFFFF', fontSize: 14, fontWeight: '700' },
-  section: { gap: 8 },
-  sectionLabel: {
-    color: mobileColors.secondary,
-    fontSize: 11,
-    fontWeight: '700',
-    letterSpacing: 0.7,
-    marginHorizontal: 4,
-  },
+  primaryText: { color: mobileColors.accentInk },
+  startText: { fontSize: 16 },
+  outlineText: { color: mobileColors.link },
   roomCard: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
     alignItems: 'center',
-    gap: 10,
-    padding: 12,
-    borderRadius: 14,
-    backgroundColor: mobileColors.surface,
-    borderWidth: 1,
-    borderColor: mobileColors.divider,
-  },
-  roomTitle: { color: mobileColors.text, fontSize: 15, fontWeight: '600' },
-  joinBtn: {
-    minHeight: 36,
-    paddingHorizontal: 14,
-    borderRadius: 18,
-    backgroundColor: mobileColors.live,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  joinBtnText: { color: mobileColors.rail, fontSize: 13, fontWeight: '700' },
-  emptyHistory: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 28,
     gap: 8,
-    borderRadius: 14,
-    backgroundColor: mobileColors.surface,
+    padding: 14,
+    borderRadius: 12,
     borderWidth: 1,
     borderColor: mobileColors.divider,
-  },
-  historyCard: {
-    borderRadius: 14,
     backgroundColor: mobileColors.surface,
-    borderWidth: 1,
-    borderColor: mobileColors.divider,
-    overflow: 'hidden',
   },
-  historyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-  },
-  historyBorder: { borderBottomWidth: 1, borderColor: mobileColors.divider },
-  historyIcon: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: mobileColors.dock,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  roomDetails: { flexShrink: 1 },
+  roomActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+  roomTitle: { color: mobileColors.text, fontSize: 16 },
 });

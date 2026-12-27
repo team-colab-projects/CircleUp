@@ -1,8 +1,18 @@
 ﻿'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useChat } from '@circleup/circles';
+import {
+  previewMessageBody,
+  useChat,
+} from '@circleup/circles';
 import { transport } from '../auth/grpc';
+import {
+  ALLOWED_CHAT_IMAGE_TYPES,
+  ChatPhotoAttachment,
+  uploadChatPhotoDraft,
+  type PendingPhotoDraft,
+} from '../social/chat-media';
+import mediaStyles from '../social/chat-media.module.css';
 import styles from './group-chat-panel.module.css';
 import socialStyles from '../social/social.module.css';
 
@@ -38,9 +48,14 @@ function Conversation({
   const chat = useChat(transport, groupId, () => crypto.randomUUID());
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
+  const fileInput = useRef<HTMLInputElement>(null);
   const follow = useRef(true);
   const anchor = useRef<HTMLDivElement | null>(null);
   const [unseen, setUnseen] = useState(false);
+  const [attachment, setAttachment] = useState<PendingPhotoDraft>();
+  const [uploading, setUploading] = useState(false);
+  const [attachError, setAttachError] = useState('');
+
   const last = chat.messages.at(-1)?.messageId;
   const first = chat.messages[0]?.messageId;
 
@@ -60,6 +75,86 @@ function Conversation({
   useEffect(() => {
     if (chat.target) composer.current?.focus();
   }, [chat.target]);
+  useEffect(() => {
+    return () => {
+      if (attachment) URL.revokeObjectURL(attachment.previewUrl);
+    };
+  }, [attachment]);
+
+  function clearAttachment() {
+    setAttachment(prev => {
+      if (prev) URL.revokeObjectURL(prev.previewUrl);
+      return undefined;
+    });
+    setAttachError('');
+  }
+
+  function handleFileChange(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    const mime = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+    if (!ALLOWED_CHAT_IMAGE_TYPES.includes(mime as (typeof ALLOWED_CHAT_IMAGE_TYPES)[number])) {
+      setAttachError('Choose a JPEG, PNG, or WebP image.');
+      return;
+    }
+    const maxBytes = 10 * 1024 * 1024;
+    if (file.size > maxBytes) {
+      setAttachError('Photos must be 10 MB or smaller.');
+      return;
+    }
+    setAttachError('');
+    setAttachment(prev => {
+      if (prev) URL.revokeObjectURL(prev.previewUrl);
+      return {
+        file,
+        previewUrl: URL.createObjectURL(file),
+        key: crypto.randomUUID(),
+      };
+    });
+    composer.current?.focus();
+  }
+
+  async function handleSubmit() {
+    if (uploading || chat.busy) return;
+    setAttachError('');
+    if (!chat.target || chat.target.kind === 'reply') follow.current = true;
+
+    if (chat.target?.kind === 'edit') {
+      await chat.submit();
+      return;
+    }
+
+    if (attachment) {
+      setUploading(true);
+      try {
+        const photoId = await uploadChatPhotoDraft({
+          draft: attachment,
+          groupId,
+          onProgress: next => setAttachment(next),
+        });
+        const ok = await chat.submit(undefined, {
+          photoId,
+          body: chat.draft.trim(),
+        });
+        if (ok) clearAttachment();
+      } catch (reason) {
+        setAttachError(reason instanceof Error ? reason.message : 'Unable to upload photo. Please retry.');
+      } finally {
+        setUploading(false);
+      }
+      return;
+    }
+
+    await chat.submit();
+  }
+
+  const busy = chat.busy || uploading;
+  const canSend =
+    !busy &&
+    (chat.target?.kind === 'edit'
+      ? Boolean(chat.draft.trim())
+      : Boolean(chat.draft.trim() || attachment));
 
   return (
     <section className={styles.chatPanel} aria-label="Circle chat">
@@ -137,7 +232,7 @@ function Conversation({
                   </button>
                 )}
                 <div>
-                  {m.replyTo && <blockquote>{m.quote || 'Message unavailable'}</blockquote>}
+                  {m.replyTo && <blockquote>{previewMessageBody(m.quote || 'Message unavailable')}</blockquote>}
                   {!burst && (
                     <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                       <button
@@ -159,23 +254,26 @@ function Conversation({
                       </time>
                     </div>
                   )}
-                  <p>
-                    {m.body}
-                    {m.edited && <small> (edited)</small>}
-                  </p>
+                  {m.photoId && <ChatPhotoAttachment key={m.photoId} groupId={groupId} photoId={m.photoId} />}
+                  {(!m.photoId || m.body !== 'Photo') ? (
+                    <p>
+                      {previewMessageBody(m.body)}
+                      {m.edited && <small> (edited)</small>}
+                    </p>
+                  ) : null}
                   <div className={styles.actions}>
-                    <button type="button" disabled={chat.busy} onClick={() => chat.start('reply', m)}>
+                    <button type="button" disabled={busy} onClick={() => chat.start('reply', m)}>
                       Reply
                     </button>
-                    {m.mine && (
-                      <button type="button" disabled={chat.busy} onClick={() => chat.start('edit', m)}>
+                    {m.mine && !m.photoId && (
+                      <button type="button" disabled={busy} onClick={() => chat.start('edit', m)}>
                         Edit
                       </button>
                     )}
                     {m.canDelete && (
                       <button
                         type="button"
-                        disabled={chat.busy}
+                        disabled={busy}
                         onClick={() => {
                           if (window.confirm('Delete this message for everyone?')) void chat.submit(m);
                         }}
@@ -192,35 +290,90 @@ function Conversation({
       </div>
       <div className={styles.composerWrap}>
         {unseen && <button type="button" onClick={bottom}>New messages ↓</button>}
-        {(chat.error || chat.problem) && <p role="alert">{chat.error || chat.problem}</p>}
+        {(attachError || chat.error || chat.problem) && (
+          <p role="alert" style={{ color: '#ffb4b6', fontSize: 13, marginBottom: 6 }}>
+            {attachError || chat.error || chat.problem}
+          </p>
+        )}
         {chat.target && (
           <div className={styles.context}>
             <span>
               {chat.target.kind === 'reply'
                 ? 'Replying to ' + chat.target.message.author
                 : 'Editing message'}{' '}
-              · {chat.target.message.body}
+              · {previewMessageBody(chat.target.message.body)}
             </span>
-            <button type="button" disabled={chat.busy} onClick={chat.cancel}>
+            <button type="button" disabled={busy} onClick={chat.cancel}>
               Cancel
             </button>
+          </div>
+        )}
+        {attachment && (
+          <div className={mediaStyles.draftBar}>
+            <img
+              src={attachment.previewUrl}
+              alt={attachment.file.name}
+              className={mediaStyles.draftThumb}
+            />
+            <div className={mediaStyles.draftMeta}>
+              <strong>
+                {uploading
+                  ? 'Sending photo…'
+                  : attachment.file.name}
+              </strong>
+              <small>
+                Sending in #{groupName} · separate from Add to album
+              </small>
+            </div>
+            <div className={mediaStyles.draftActions}>
+              {attachError && !uploading && (
+                <button type="button" className={mediaStyles.draftRetry} onClick={() => void handleSubmit()}>
+                  Retry
+                </button>
+              )}
+              <button
+                type="button"
+                className={mediaStyles.draftRemove}
+                aria-label="Remove attachment"
+                disabled={uploading}
+                onClick={clearAttachment}
+              >
+                ✕
+              </button>
+            </div>
           </div>
         )}
         <form
           className={styles.composer}
           onSubmit={event => {
             event.preventDefault();
-            if (!chat.target || chat.target.kind === 'reply') follow.current = true;
-            void chat.submit();
+            void handleSubmit();
           }}
         >
+          <input
+            ref={fileInput}
+            type="file"
+            hidden
+            accept={ALLOWED_CHAT_IMAGE_TYPES.join(',')}
+            onChange={handleFileChange}
+          />
+          <button
+            type="button"
+            className={mediaStyles.attachBtn}
+            aria-label="Attach photo to chat"
+            title="Send photo in chat"
+            disabled={busy || chat.target?.kind === 'edit'}
+            onClick={() => fileInput.current?.click()}
+          >
+            +
+          </button>
           <textarea
             ref={composer}
             rows={1}
             maxLength={2000}
-            aria-label="Message"
-            readOnly={chat.busy}
-            placeholder={'Message #' + groupName}
+            aria-label={attachment ? 'Optional caption' : 'Message'}
+            readOnly={busy}
+            placeholder={attachment ? 'Add a caption (optional)…' : 'Message #' + groupName}
             value={chat.draft}
             onChange={event => chat.setDraft(event.target.value)}
             onKeyDown={event => {
@@ -228,11 +381,11 @@ function Conversation({
                 event.preventDefault();
                 event.currentTarget.form?.requestSubmit();
               }
-              if (event.key === 'Escape' && chat.target && !chat.busy) chat.cancel();
+              if (event.key === 'Escape' && chat.target && !busy) chat.cancel();
             }}
           />
-          <button type="submit" disabled={chat.busy || !chat.draft.trim()} className={styles.sendBtn}>
-            {chat.target?.kind === 'edit' ? 'Save' : 'Send'}
+          <button type="submit" disabled={!canSend} className={styles.sendBtn}>
+            {uploading ? 'Sending…' : chat.target?.kind === 'edit' ? 'Save' : 'Send'}
           </button>
         </form>
       </div>

@@ -29,6 +29,7 @@ import {
 import socialStyles from '../features/social/social.module.css';
 import { LocationPanel } from '../features/location/location-panel';
 import { CallsPanel, type IncomingCallEvent } from '../features/calls/calls-panel';
+import { useGroupVoice } from '../features/calls/use-group-voice';
 import { IncomingCallBanner } from '../features/calls/incoming-call-banner';
 import {
   NotificationsPanel,
@@ -36,9 +37,10 @@ import {
 } from '../features/notifications/notifications-panel';
 import { GuardianPanel } from '../features/guardian/guardian-panel';
 import { useEffectiveConfig } from '../features/rules/config-polling';
-import { groupsClient, identityClient, notificationsClient } from '../features/auth/grpc';
+import { CallStatus, CallType } from '@circleup/generated/web/calls/v1/calls_pb';
+import { callsClient, groupsClient, identityClient, notificationsClient } from '../features/auth/grpc';
 import type { GroupSummary } from '@circleup/generated/web/groups/v1/groups_pb';
-import type { ActivitySection } from '@circleup/circles';
+import { groupInviteToken, previewMessageBody, type ActivitySection } from '@circleup/circles';
 
 type WorkspaceView = NotificationTargetView | 'activity' | 'chat' | 'members' | 'dm';
 
@@ -60,6 +62,8 @@ const paths = {
   activity: 'M3 12h4l3-7 4 14 3-7h4',
   pin: 'M19 10c0 4-7 10-7 10S5 14 5 10a7 7 0 0 1 14 0Zm-7-2a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z',
   speaker: 'M4 9h4l4-4v14l-4-4H4zm12 0q3 3 0 6m3-9q6 6 0 12',
+  micOff: 'M2 2l20 20M9 9v3a3 3 0 0 0 5.12 2.12M15 9.34V5a3 3 0 0 0-5.94-.6M17 16.95A7 7 0 0 1 5 12v-2m14 0v2c0 .74-.12 1.46-.33 2.13M12 19v3M8 22h8',
+  camera: 'M2 6h14v12H2zM22 8l-6 4 6 4V8Z',
   bell: 'M18 8a6 6 0 1 0-12 0c0 7-3 9-3 9h18s-3-2-3-9Zm-4.27 13a2 2 0 0 1-3.46 0',
   shield: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z',
   plus: 'M12 5v14M5 12h14',
@@ -151,7 +155,9 @@ export function MemberWorkspace({
   const [currentUserId, setCurrentUserId] = useState(() => initialData?.userId ?? '');
   const [unreadCount, setUnreadCount] = useState(() => initialData?.unreadCount ?? 0);
   const [incomingCall, setIncomingCall] = useState<IncomingCallEvent>();
-  const [autoJoinCallId, setAutoJoinCallId] = useState<string>();
+  const [directCall, setDirectCall] = useState<{ peerId: string; peerName: string; type: CallType }>();
+  const dismissedCall = useRef('');
+  const [lastEventCallId, setLastEventCallId] = useState<string>();
 
   // Social / DMs / Modals
   const [social, setSocial] = useState<WebSocialSnapshot>(
@@ -160,6 +166,7 @@ export function MemberWorkspace({
   const [activeDm, setActiveDm] = useState<{ peerId: string; peerName: string }>();
   const [profileTarget, setProfileTarget] = useState<WebProfileTarget>();
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [linkedToken, setLinkedToken] = useState<string>();
   const [createJoinOpen, setCreateJoinOpen] = useState(false);
   const [groupIconOpen, setGroupIconOpen] = useState(false);
   const [profileCustom, setProfileCustom] = useState<ProfileCustomization>({});
@@ -171,6 +178,19 @@ export function MemberWorkspace({
   const [friendError, setFriendError] = useState('');
   const [friendNotice, setFriendNotice] = useState('');
 
+  useEffect(() => {
+    const openInvite = () => {
+      const token = groupInviteToken(window.location.hash);
+      if (!token) return;
+      window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+      setLinkedToken(token);
+      setCreateJoinOpen(true);
+    };
+    openInvite();
+    window.addEventListener('hashchange', openInvite);
+    return () => window.removeEventListener('hashchange', openInvite);
+  }, []);
+
   const navigationTrigger = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const settingsDialog = useRef<HTMLDialogElement>(null);
@@ -179,8 +199,6 @@ export function MemberWorkspace({
   const locationEnabled = config.isFeatureEnabled('location', true);
   const callsEnabled = config.isFeatureEnabled('calls', true);
   const maxSharingSeconds = config.getInt('location.maxSharingSeconds', 86_400);
-  const maxCallParticipants = config.getInt('calls.maxParticipants', 8);
-  const maxCallDurationSeconds = config.getInt('calls.maxDurationSeconds', 3600);
 
   const selectGroup = useCallback((groupId: string, groupName: string) => {
     setSelectedGroupId(groupId);
@@ -213,6 +231,78 @@ export function MemberWorkspace({
     },
     [closeNavigation],
   );
+
+  const voice = useGroupVoice({
+    groupId: selectedGroupId,
+    groupName: selectedGroupName,
+    currentUserId,
+    featureEnabled: callsEnabled,
+    onDisconnectedToChat: disconnectedGroupId => {
+      if (!disconnectedGroupId) {
+        setDirectCall(undefined);
+        setView(current => current === 'calls' ? 'dm' : current);
+      } else if (disconnectedGroupId === selectedGroupId) {
+        setView(current => (current === 'calls' ? 'chat' : current));
+      }
+    },
+  });
+
+  const handleOpenGroupVoice = useCallback(
+    async (opts?: { groupId?: string; groupName?: string; eventCallId?: string }) => {
+      const targetGroupId = opts?.groupId || selectedGroupId;
+      const targetGroupName = opts?.groupName || selectedGroupName;
+      if (!targetGroupId) return;
+      setDirectCall(undefined);
+      setLastEventCallId(opts?.eventCallId);
+      setView('calls');
+      closeNavigation();
+      const outcome = await voice.joinGroupVoice({
+        groupId: targetGroupId,
+        groupName: targetGroupName,
+        eventCallId: opts?.eventCallId,
+      });
+      if (outcome === 'failed') {
+        setView(current => (current === 'calls' ? 'chat' : current));
+        setNavigationOpen(true);
+      }
+    },
+    [closeNavigation, selectedGroupId, selectedGroupName, voice],
+  );
+
+  async function openDirectCall(peer: { peerId: string; peerName: string }, type: CallType, callId?: string) {
+    if (voice.connectionState === 'connecting') return;
+    setDirectCall({ ...peer, type });
+    openDm(peer.peerId, peer.peerName);
+    setView('calls');
+    await voice.joinGroupVoice({ peerId: peer.peerId, groupName: peer.peerName, type, eventCallId: callId });
+  }
+
+  useEffect(() => {
+    if (!callsEnabled || !currentUserId || voice.activeCall || voice.connectionState === 'connecting') {
+      setIncomingCall(undefined);
+      return;
+    }
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout>;
+    async function pollIncoming() {
+      try {
+        const { calls } = await callsClient.listCalls({ directOnly: true, page: { limit: 25 } }, { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const call = calls.find(row => row.status === CallStatus.PENDING && row.directRecipientId === currentUserId && row.callId !== dismissedCall.current);
+        const friend = social.friends.find(row => row.userId === call?.createdById);
+        setIncomingCall(call && friend ? {
+          callId: call.callId, groupId: '', groupName: 'Direct message', peerId: friend.userId,
+          callerLabel: friend.displayName, type: call.type,
+        } : undefined);
+      } catch {
+        if (!controller.signal.aborted) setIncomingCall(undefined);
+      } finally {
+        if (!controller.signal.aborted) timer = setTimeout(pollIncoming, 3000);
+      }
+    }
+    void pollIncoming();
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [callsEnabled, currentUserId, social.friends, voice.activeCall, voice.connectionState]);
 
   const loadSocial = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -411,7 +501,9 @@ export function MemberWorkspace({
         : VIEW_TITLES[view];
 
   const headerSubtitle =
-    view === 'dm'
+    view === 'calls' && directCall
+      ? directCall.peerName
+      : view === 'dm'
       ? 'Direct Message'
       : ['chat', 'members', 'groups', 'activity', 'location', 'calls'].includes(view) &&
           (activeGroup?.name || selectedGroupName)
@@ -424,14 +516,26 @@ export function MemberWorkspace({
         <IncomingCallBanner
           call={incomingCall}
           onAccept={call => {
+            if (call.peerId) {
+              dismissedCall.current = call.callId;
+              setIncomingCall(undefined);
+              void openDirectCall({ peerId: call.peerId, peerName: call.callerLabel }, call.type, call.callId);
+              return;
+            }
             setSelectedGroupId(call.groupId);
             if (call.groupName) setSelectedGroupName(call.groupName);
-            setAutoJoinCallId(call.callId);
             setIncomingCall(undefined);
-            setView('calls');
-            closeNavigation();
+            void handleOpenGroupVoice({
+              groupId: call.groupId,
+              groupName: call.groupName || selectedGroupName,
+              eventCallId: call.callId,
+            });
           }}
-          onDecline={() => setIncomingCall(undefined)}
+          onDecline={call => {
+            dismissedCall.current = call.callId;
+            setIncomingCall(undefined);
+            if (call.peerId) void callsClient.endCall({ callId: call.callId }).catch(() => undefined);
+          }}
         />
       )}
 
@@ -669,7 +773,7 @@ export function MemberWorkspace({
                 </h2>
                 {filteredFriends.map(f => {
                   const preview = f.lastMessage
-                    ? (f.lastSenderId === currentUserId ? 'You: ' : '') + f.lastMessage
+                    ? (f.lastSenderId === currentUserId ? 'You: ' : '') + previewMessageBody(f.lastMessage)
                     : 'Click to start a private chat';
                   return (
                     <button
@@ -740,13 +844,84 @@ export function MemberWorkspace({
                     <button
                       type="button"
                       className={styles.channelRow}
-                      aria-label="Group call"
+                      aria-label={
+                        voice.connectionState === 'connecting' && !voice.activeCall
+                          ? 'Group call, connecting'
+                          : voice.activeCall?.groupId === selectedGroupId
+                            ? 'Group call, connected'
+                            : 'Group call'
+                      }
                       aria-current={view === 'calls' ? 'page' : undefined}
-                      onClick={() => navigate('calls')}
+                      aria-busy={voice.connectionState === 'connecting' && !voice.activeCall}
+                      onClick={() => void handleOpenGroupVoice()}
                     >
                       <Icon name="speaker" size={17} />
                       <span>Group call</span>
+                      {voice.connectionState === 'connecting' && !voice.activeCall ? (
+                        <em className={styles.voiceStatusText}>Connecting…</em>
+                      ) : voice.activeCall?.groupId === selectedGroupId && !voice.activeCall.isEventCall ? (
+                        <em className={styles.voiceStatusText}>
+                          {voice.connectionState === 'reconnecting' ? 'Reconnecting…' : 'In call'}
+                        </em>
+                      ) : null}
                     </button>
+                    {voice.joinError && !voice.activeCall && (
+                      <div className={styles.voiceErrorRow} role="alert">
+                        <span>{voice.joinError}</span>
+                        <button
+                          type="button"
+                          className={styles.voiceRetryBtn}
+                          onClick={() => void handleOpenGroupVoice()}
+                        >
+                          Retry
+                        </button>
+                      </div>
+                    )}
+                    {voice.channelMembers.length > 0 && (
+                      <ul
+                        className={styles.voiceMemberList}
+                        aria-label="Members in Group call"
+                      >
+                        {voice.channelMembers.map(member => (
+                          <li key={member.userId} className={styles.voiceMemberItem}>
+                            <span
+                              className={`${styles.voiceAvatar} ${member.speaking ? styles.voiceAvatarSpeaking : ''}`}
+                              aria-hidden="true"
+                            >
+                              {getInitials(member.displayName)}
+                            </span>
+                            <span className={styles.voiceMemberName} title={member.displayName}>
+                              {member.displayName}
+                            </span>
+                            {member.isSelf && <span className={styles.voiceYouTag}>You</span>}
+                            {(member.muted || member.cameraOn) && (
+                              <span className={styles.voiceStateIcons}>
+                                {member.muted && (
+                                  <span
+                                    className={styles.voiceStateMuted}
+                                    role="img"
+                                    aria-label="Muted"
+                                    title="Muted"
+                                  >
+                                    <Icon name="micOff" size={14} />
+                                  </span>
+                                )}
+                                {member.cameraOn && (
+                                  <span
+                                    className={styles.voiceStateCam}
+                                    role="img"
+                                    aria-label="Camera on"
+                                    title="Camera on"
+                                  >
+                                    <Icon name="camera" size={14} />
+                                  </span>
+                                )}
+                              </span>
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
                   </div>
                 )}
               </>
@@ -948,8 +1123,12 @@ export function MemberWorkspace({
 
       <CreateJoinGroupModal
         visible={createJoinOpen}
-        onClose={() => setCreateJoinOpen(false)}
-        onSuccess={(groupId, groupName) => refreshGroups(groupId, groupName)}
+        linkedToken={linkedToken}
+        onClose={() => { setCreateJoinOpen(false); setLinkedToken(undefined); }}
+        onSuccess={async (groupId, groupName) => {
+          await refreshGroups(groupId, groupName);
+          navigate('chat');
+        }}
       />
 
       {/* Main Content Stage (clean header — no call or settings redirect buttons) */}
@@ -982,6 +1161,18 @@ export function MemberWorkspace({
                 <h1>{headerTitle}</h1>
                 <small>{headerSubtitle}</small>
               </div>
+              {view === 'calls' && directCall && !voice.activeCall && !voice.busy && (
+                <button type="button" onClick={() => {
+                  openDm(directCall.peerId, directCall.peerName);
+                  setDirectCall(undefined);
+                }}>Back to message</button>
+              )}
+              {view === 'dm' && activeDm && callsEnabled && (
+                <>
+                  <button type="button" disabled={voice.busy} onClick={() => void openDirectCall(activeDm, CallType.AUDIO)}>Voice call</button>
+                  <button type="button" disabled={voice.busy} onClick={() => void openDirectCall(activeDm, CallType.VIDEO)}>Video call</button>
+                </>
+              )}
               {view === 'dm' && activeDm && (
                 <button
                   type="button"
@@ -1035,10 +1226,13 @@ export function MemberWorkspace({
                 onOpenActivity={openActivity}
                 onOpenChat={() => navigate('chat')}
                 onOpenMap={() => navigate('location')}
-                onOpenCalls={() => navigate('calls')}
+                onOpenCalls={() => void handleOpenGroupVoice()}
               />
             ) : view === 'activity' ? (
-              <GroupActivity groupId={selectedGroupId} section={activitySection} />
+              <GroupActivity groupId={selectedGroupId} section={activitySection} onSectionChange={openActivity}
+                onEventCall={callId => {
+                  void handleOpenGroupVoice({ eventCallId: callId });
+                }} />
             ) : view === 'location' ? (
               <LocationPanel
                 groupId={selectedGroupId}
@@ -1048,15 +1242,22 @@ export function MemberWorkspace({
               />
             ) : view === 'calls' ? (
               <CallsPanel
-                groupId={selectedGroupId}
-                groupName={selectedGroupName}
+                voice={voice}
+                groupName={directCall?.peerName ?? selectedGroupName}
                 currentUserId={currentUserId}
-                featureEnabled={callsEnabled}
-                maxParticipantsLimit={maxCallParticipants}
-                maxDurationSecondsLimit={maxCallDurationSeconds}
-                onIncomingCall={setIncomingCall}
-                autoJoinCallId={autoJoinCallId}
-                onAutoJoinConsumed={() => setAutoJoinCallId(undefined)}
+                onRetry={() => directCall
+                  ? void openDirectCall(directCall, directCall.type)
+                  : void handleOpenGroupVoice({ eventCallId: lastEventCallId })}
+                chat={directCall ? (
+                  <DirectChatPanel key={directCall.peerId} peerId={directCall.peerId} peerName={directCall.peerName}
+                    onMessageSent={() => void loadSocial()} onPressProfile={setProfileTarget} />
+                ) : (
+                  <GroupChatPanel
+                    groupId={selectedGroupId}
+                    groupName={activeGroup?.name || selectedGroupName}
+                    onPressProfile={setProfileTarget}
+                  />
+                )}
               />
             ) : view === 'notifications' ? (
               <NotificationsPanel

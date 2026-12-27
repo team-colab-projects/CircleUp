@@ -1,5 +1,6 @@
 'use client';
 
+import { groupInviteToken } from '@circleup/circles';
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import { groupsClient } from '../auth/grpc';
@@ -9,10 +10,12 @@ type Mode = 'choose' | 'create' | 'join';
 
 export function CreateJoinGroupModal({
   visible,
+  linkedToken,
   onClose,
   onSuccess,
 }: {
   visible: boolean;
+  linkedToken?: string;
   onClose: () => void;
   onSuccess: (groupId: string, groupName: string) => void | Promise<void>;
 }) {
@@ -28,12 +31,20 @@ export function CreateJoinGroupModal({
     if (!dialog) return;
     if (visible && !dialog.open) {
       setMode('choose');
+      setInviteToken('');
       setError('');
       dialog.showModal();
     } else if (!visible && dialog.open) {
       dialog.close();
     }
   }, [visible]);
+
+  useEffect(() => {
+    if (visible && linkedToken) {
+      setMode('join');
+      setInviteToken(linkedToken);
+    }
+  }, [linkedToken, visible]);
 
   async function handleCreate(e: FormEvent) {
     e.preventDefault();
@@ -55,7 +66,7 @@ export function CreateJoinGroupModal({
 
   async function handleJoin(e: FormEvent) {
     e.preventDefault();
-    const token = inviteToken.trim();
+    const token = groupInviteToken(inviteToken) ?? inviteToken.trim();
     if (!token || busy) return;
     setBusy(true);
     setError('');
@@ -65,7 +76,7 @@ export function CreateJoinGroupModal({
       await onSuccess(res.groupId, '');
       onClose();
     } catch (reason) {
-      setError(ConnectError.from(reason).rawMessage || 'Invalid or expired invite token.');
+      setError(ConnectError.from(reason).rawMessage || 'Invalid or expired invite link.');
     } finally {
       setBusy(false);
     }
@@ -118,7 +129,7 @@ export function CreateJoinGroupModal({
               <span className={styles.optionIcon} style={{ background: 'var(--green)' }}>→</span>
               <span className={styles.optionText}>
                 <strong>Join a Group</strong>
-                <small>Enter an invite token from a friend</small>
+                <small>Open an invite link or enter a code</small>
               </span>
               <span style={{ color: 'var(--muted)' }}>›</span>
             </button>
@@ -140,10 +151,12 @@ export function CreateJoinGroupModal({
           </form>
         ) : (
           <form onSubmit={e => void handleJoin(e)} style={{ display: 'grid', gap: 10 }}>
-            <label className={styles.sectionLabel}>Invite Token</label>
+            {!linkedToken && <label htmlFor="group-invite" className={styles.sectionLabel}>Invite link or code</label>}
             <input
               className={styles.input}
-              placeholder="Paste invite token"
+              id="group-invite"
+              hidden={Boolean(linkedToken)}
+              placeholder="Paste invite link or code"
               value={inviteToken}
               onChange={e => setInviteToken(e.target.value)}
               autoFocus

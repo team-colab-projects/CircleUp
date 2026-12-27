@@ -1,8 +1,11 @@
+import { Linking } from 'react-native';
+import { groupInviteToken } from '@circleup/circles';
 import Feather from '@expo/vector-icons/Feather';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Animated,
+  AppState,
   BackHandler,
   Easing,
   Keyboard,
@@ -39,17 +42,19 @@ import { InviteModal } from './groups/invite-modal';
 import { CreateJoinGroupModal } from './groups/create-join-modal';
 import { DirectChat } from './social/direct-chat';
 import { LocationScreen } from './location/location-screen';
-import { CallsScreen, type MobileIncomingCall } from './calls/calls-screen';
+import { CallsScreen, type MobileIncomingCall, type MobileVoiceMember } from './calls/calls-screen';
+import { DirectCallLayer, type DirectCallTarget } from './calls/direct-call-layer';
+import { CallStatus, CallType } from '@circleup/generated/web/calls/v1/calls_pb';
 import { IncomingCallModal } from './calls/incoming-call-modal';
 import { NotificationsScreen, type MobileTab } from './notifications/notifications-screen';
 import { GuardianScreen } from './guardian/guardian-screen';
 import { AccountDetails } from './users/account-details';
 import { useEffectiveConfig } from './rules/config-polling';
-import { groupsClient, identityClient, notificationsClient } from './auth/grpc';
+import { callsClient, groupsClient, identityClient, notificationsClient } from './auth/grpc';
 import { mobileColors, sharedStyles } from './mobile-styles';
 import { DiscordAvatar, DiscordIconButton } from '../components/discord-ui';
 import type { GroupSummary } from '@circleup/generated/web/groups/v1/groups_pb';
-import type { ActivitySection } from '@circleup/circles';
+import { previewMessageBody, type ActivitySection } from '@circleup/circles';
 
 type NavTab = MobileTab | 'chat' | 'members' | 'dm';
 
@@ -135,8 +140,15 @@ export function WorkspaceHub({
   const [currentUserId, setCurrentUserId] = useState(() => initialData?.userId ?? '');
   const [incomingCall, setIncomingCall] = useState<MobileIncomingCall>();
   const [autoJoinCallId, setAutoJoinCallId] = useState<string>();
+  const [voiceJoinRequestId, setVoiceJoinRequestId] = useState(0);
+  const [voiceBusy, setVoiceBusy] = useState(false);
+  const [voiceJoinError, setVoiceJoinError] = useState('');
+  const [serverVoiceMembers, setServerVoiceMembers] = useState<MobileVoiceMember[]>([]);
+  const [liveVoiceMembers, setLiveVoiceMembers] = useState<MobileVoiceMember[]>([]);
   const [callActive, setCallActive] = useState(false);
+  const [callGroupId, setCallGroupId] = useState('');
   const [callSplit, setCallSplit] = useState(false);
+  const [directCall, setDirectCall] = useState<DirectCallTarget>();
 
   // Social / friends / DMs state
   const [social, setSocial] = useState<SocialSnapshot>(
@@ -150,7 +162,25 @@ export function WorkspaceHub({
   const [activeDm, setActiveDm] = useState<{ peerId: string; peerName: string }>();
   const [profileTarget, setProfileTarget] = useState<ProfileTarget>();
   const [inviteOpen, setInviteOpen] = useState(false);
+  const [linkedToken, setLinkedToken] = useState<string>();
   const [createJoinOpen, setCreateJoinOpen] = useState(false);
+
+  const openInvite = useCallback((url: string) => {
+    const token = groupInviteToken(url);
+    if (!token) return;
+    setLinkedToken(token);
+    setCreateJoinOpen(true);
+  }, []);
+
+  const readInitialInvite = useRef(false);
+  useEffect(() => {
+    if (!readInitialInvite.current) {
+      readInitialInvite.current = true;
+      void Linking.getInitialURL().then(url => { if (url) openInvite(url); }).catch(() => undefined);
+    }
+    const subscription = Linking.addEventListener('url', ({ url }) => openInvite(url));
+    return () => subscription.remove();
+  }, [openInvite]);
   const [groupIconOpen, setGroupIconOpen] = useState(false);
   const [profileCustom, setProfileCustom] = useState<ProfileCustomization>({});
   const [groupCustomMap, setGroupCustomMap] = useState<Record<string, GroupCustomization>>({});
@@ -243,8 +273,6 @@ export function WorkspaceHub({
   const locationEnabled = config.isFeatureEnabled('location', true);
   const callsEnabled = config.isFeatureEnabled('calls', true);
   const maxSharingSeconds = config.getInt('location.maxSharingSeconds', 86_400);
-  const maxCallParticipants = config.getInt('calls.maxParticipants', 8);
-  const maxCallDurationSeconds = config.getInt('calls.maxDurationSeconds', 3600);
 
   const selectGroup = useCallback((groupId: string, groupName: string) => {
     setSelectedGroupId(groupId);
@@ -450,13 +478,89 @@ export function WorkspaceHub({
   const query = search.trim().toLowerCase();
   const homeBadge = social.incoming.length + unreadCount;
 
+  useEffect(() => {
+    if (!selectedGroupId) {
+      setServerVoiceMembers([]);
+      return;
+    }
+    const controller = new AbortController();
+    const headers = { Authorization: `Bearer ${accessToken}` };
+    let memberNames: Record<string, string> = {};
+
+    const fetchOccupancy = async () => {
+      try {
+        if (!Object.keys(memberNames).length) {
+          const membersRes = await groupsClient.listMembers(
+            { groupId: selectedGroupId, page: { limit: 100 } },
+            { headers, signal: controller.signal },
+          );
+          if (controller.signal.aborted) return;
+          memberNames = Object.fromEntries(
+            membersRes.members.map(m => [m.userId, m.displayName || m.userId.slice(0, 6)]),
+          );
+        }
+        const res = await callsClient.listCalls(
+          { groupId: selectedGroupId, page: { limit: 25 } },
+          { headers, signal: controller.signal },
+        );
+        if (controller.signal.aborted) return;
+        const room = res.calls.find(
+          c => !c.eventId && !c.directRecipientId && (c.status === CallStatus.ACTIVE || c.status === CallStatus.PENDING),
+        );
+        const joined = (room?.participants ?? []).filter(p => !p.leftAt);
+        setServerVoiceMembers(
+          joined.map(p => ({
+            userId: p.userId,
+            displayName: memberNames[p.userId] || p.userId.slice(0, 6),
+            isSelf: Boolean(currentUserId && p.userId === currentUserId),
+            speaking: false,
+          })),
+        );
+      } catch {
+        // Keep last known occupancy list during transient errors.
+      }
+    };
+
+    void fetchOccupancy();
+    const timer = setInterval(() => void fetchOccupancy(), 5000);
+    const appStateSub = AppState.addEventListener('change', state => {
+      if (state === 'active') void fetchOccupancy();
+    });
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+      appStateSub.remove();
+    };
+  }, [accessToken, currentUserId, selectedGroupId]);
+
+  const voiceChannelMembers =
+    callActive && callGroupId === selectedGroupId && liveVoiceMembers.length > 0
+      ? liveVoiceMembers
+      : serverVoiceMembers;
+
+  const openGroupVoice = useCallback(() => {
+    if (!selectedGroupId) return;
+    const alreadyInThisRoom = callActive && callGroupId === selectedGroupId;
+    setTab('calls');
+    setDrawer(false);
+    if (!alreadyInThisRoom) {
+      setVoiceJoinError('');
+      setCallGroupId(selectedGroupId);
+      setVoiceJoinRequestId(n => n + 1);
+    }
+  }, [callActive, callGroupId, selectedGroupId, setDrawer]);
+
   const navigateTo = useCallback(
     (entry: NavEntry) => {
+      if (entry.id === 'calls') {
+        openGroupVoice();
+        return;
+      }
       if (entry.section) setActivitySection(entry.section);
       setTab(entry.id);
       setDrawer(false);
     },
-    [setDrawer],
+    [openGroupVoice, setDrawer],
   );
 
   const filteredGroups = groups.filter(
@@ -768,7 +872,7 @@ export function WorkspaceHub({
                 {filteredFriends.map(f => {
                   const selected = tab === 'dm' && activeDm?.peerId === f.userId;
                   const preview = f.lastMessage
-                    ? (f.lastSenderId === currentUserId ? 'You: ' : '') + f.lastMessage
+                    ? (f.lastSenderId === currentUserId ? 'You: ' : '') + previewMessageBody(f.lastMessage)
                     : 'Tap to start a private chat';
                   return (
                     <Pressable
@@ -829,7 +933,78 @@ export function WorkspaceHub({
                 <Text style={hubStyles.sectionTitle}>VOICE</Text>
                 {VOICE_ENTRIES.filter(
                   e => !query || e.label.toLowerCase().includes(query),
-                ).map(renderChannelRow)}
+                ).map(entry => (
+                  <View key={entry.id}>
+                    {renderChannelRow({
+                      ...entry,
+                      label:
+                        voiceBusy && !callActive && callGroupId === selectedGroupId
+                          ? 'Group call · Connecting…'
+                          : callActive && callGroupId === selectedGroupId
+                            ? 'Group call · In call'
+                            : entry.label,
+                    })}
+                    {voiceJoinError && !callActive && callGroupId === selectedGroupId ? (
+                      <View style={hubStyles.voiceErrorRow}>
+                        <Text style={hubStyles.voiceErrorText} numberOfLines={2}>
+                          {voiceJoinError}
+                        </Text>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel="Retry joining Group call"
+                          style={hubStyles.voiceRetryBtn}
+                          onPress={openGroupVoice}
+                        >
+                          <Text style={hubStyles.voiceRetryText}>Retry</Text>
+                        </Pressable>
+                      </View>
+                    ) : null}
+                    {voiceChannelMembers.length > 0 ? (
+                      <ScrollView
+                        style={hubStyles.voiceMemberScroll}
+                        nestedScrollEnabled
+                        showsVerticalScrollIndicator={false}
+                      >
+                        {voiceChannelMembers.map(member => (
+                          <View key={member.userId} style={hubStyles.voiceMemberRow}>
+                            <View
+                              style={[
+                                hubStyles.voiceAvatarRing,
+                                member.speaking && hubStyles.voiceAvatarSpeaking,
+                              ]}
+                            >
+                              <DiscordAvatar name={member.displayName} size={24} />
+                            </View>
+                            <Text numberOfLines={1} style={hubStyles.voiceMemberName}>
+                              {member.displayName}
+                            </Text>
+                            {member.isSelf ? (
+                              <View style={hubStyles.voiceYouBadge}>
+                                <Text style={hubStyles.voiceYouText}>YOU</Text>
+                              </View>
+                            ) : null}
+                            {member.muted ? (
+                              <Feather
+                                name="mic-off"
+                                size={13}
+                                color={mobileColors.danger}
+                                accessibilityLabel="Muted"
+                              />
+                            ) : null}
+                            {member.cameraOn ? (
+                              <Feather
+                                name="video"
+                                size={13}
+                                color={mobileColors.live}
+                                accessibilityLabel="Camera on"
+                              />
+                            ) : null}
+                          </View>
+                        ))}
+                      </ScrollView>
+                    ) : null}
+                  </View>
+                ))}
               </>
             )}
           </ScrollView>
@@ -946,19 +1121,58 @@ export function WorkspaceHub({
             </Text>
           ) : null}
         </Pressable>
-        {tab === 'dm' && activeDm ? (
-          <DiscordIconButton
-            name="user"
-            label={`View ${activeDm.peerName}'s profile`}
-            onPress={() =>
-              setProfileTarget({ userId: activeDm.peerId, displayName: activeDm.peerName, isMe: false })
-            }
-          />
+        {tab === 'dm' && activeDm && callsEnabled ? (
+          <>
+            <DiscordIconButton name="phone" label="Start voice call" disabled={callActive}
+              onPress={() => setDirectCall({ ...activeDm, type: CallType.AUDIO })} />
+            <DiscordIconButton name="video" label="Start video call" disabled={callActive}
+              onPress={() => setDirectCall({ ...activeDm, type: CallType.VIDEO })} />
+          </>
         ) : null}
       </View>
 
+      {selectedGroupId ? (
+        <View style={tab === 'calls' ? { flex: 1 } : { height: 0, width: 0, overflow: 'hidden' }}>
+          <View style={callActive && callSplit && tab === 'calls' ? { height: 196 } : { flex: 1 }}>
+            <CallsScreen
+              key={callGroupId || selectedGroupId}
+              accessToken={accessToken}
+              groupId={callGroupId || selectedGroupId}
+              groupName={groups.find(g => g.groupId === (callGroupId || selectedGroupId))?.name || selectedGroupName}
+              currentUserId={currentUserId}
+              featureEnabled={callsEnabled}
+              split={callSplit}
+              onSplitChange={setCallSplit}
+              onActiveChange={setCallActive}
+              onBusyChange={setVoiceBusy}
+              onJoinErrorChange={setVoiceJoinError}
+              onLiveMembersChange={setLiveVoiceMembers}
+              onLeaveToChat={() => {
+                setLiveVoiceMembers([]);
+                setTab('chat');
+              }}
+              joinRequestId={voiceJoinRequestId}
+              onIncomingCall={setIncomingCall}
+              autoJoinCallId={autoJoinCallId}
+              onAutoJoinConsumed={() => setAutoJoinCallId(undefined)}
+            />
+          </View>
+          {tab === 'calls' && callActive && callSplit ? (
+            <View style={{ flex: 1, borderTopWidth: 1, borderColor: mobileColors.divider }}>
+              <CircleChat
+                key={`call-chat-${callGroupId || selectedGroupId}`}
+                groupId={callGroupId || selectedGroupId}
+                token={accessToken}
+                onPressProfile={target => setProfileTarget(target)}
+              />
+            </View>
+          ) : null}
+        </View>
+      ) : null}
+
       {tab === 'dm' && activeDm ? (
         <DirectChat
+          onOpenInvite={openInvite}
           key={activeDm.peerId}
           peerId={activeDm.peerId}
           peerName={activeDm.peerName}
@@ -973,39 +1187,9 @@ export function WorkspaceHub({
           token={accessToken}
           onPressProfile={target => setProfileTarget(target)}
         />
-      ) : tab === 'calls' ? (
-        <View style={{ flex: 1 }}>
-          <View style={callActive && callSplit ? { height: 196 } : { flex: 1 }}>
-            <CallsScreen
-              accessToken={accessToken}
-              groupId={selectedGroupId}
-              groupName={selectedGroupName}
-              currentUserId={currentUserId}
-              featureEnabled={callsEnabled}
-              maxParticipantsLimit={maxCallParticipants}
-              maxDurationSecondsLimit={maxCallDurationSeconds}
-              split={callSplit}
-              onSplitChange={setCallSplit}
-              onActiveChange={setCallActive}
-              onIncomingCall={setIncomingCall}
-              autoJoinCallId={autoJoinCallId}
-              onAutoJoinConsumed={() => setAutoJoinCallId(undefined)}
-            />
-          </View>
-          {callActive && callSplit ? (
-            <View style={{ flex: 1, borderTopWidth: 1, borderColor: mobileColors.divider }}>
-              <CircleChat
-                key={`call-chat-${selectedGroupId}`}
-                groupId={selectedGroupId}
-                token={accessToken}
-                onPressProfile={target => setProfileTarget(target)}
-              />
-            </View>
-          ) : null}
-        </View>
-      ) : (
+      ) : tab === 'calls' ? null : (
         <ScrollView
-          key={tab + activitySection + (tab === 'groups' ? '' : selectedGroupId)}
+          key={tab + (tab === 'groups' ? '' : selectedGroupId)}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={hubStyles.content}
           showsVerticalScrollIndicator={false}
@@ -1029,7 +1213,13 @@ export function WorkspaceHub({
               onSelectMember={target => setProfileTarget(target)}
             />
           ) : tab === 'activity' ? (
-            <GroupActivity token={accessToken} groupId={selectedGroupId} section={activitySection} />
+            <GroupActivity token={accessToken} groupId={selectedGroupId} section={activitySection}
+              onSectionChange={setActivitySection}
+              onEventCall={callId => {
+                setCallGroupId(selectedGroupId);
+                setAutoJoinCallId(callId);
+                setTab('calls');
+              }} />
           ) : tab === 'location' ? (
             <LocationScreen
               accessToken={accessToken}
@@ -1086,9 +1276,10 @@ export function WorkspaceHub({
   return (
     <View style={[hubStyles.root, wide && hubStyles.rootWide]} {...swipe.panHandlers}>
       <IncomingCallModal
-        call={incomingCall}
+        call={directCall ? undefined : incomingCall}
         onAccept={call => {
           setSelectedGroupId(call.groupId);
+          setCallGroupId(call.groupId);
           if (call.groupName) setSelectedGroupName(call.groupName);
           setAutoJoinCallId(call.callId);
           setIncomingCall(undefined);
@@ -1096,6 +1287,14 @@ export function WorkspaceHub({
         }}
         onDecline={() => setIncomingCall(undefined)}
       />
+
+      <DirectCallLayer accessToken={accessToken} userId={currentUserId} friends={social.friends}
+        enabled={callsEnabled} groupCallActive={callActive || Boolean(incomingCall)} target={directCall}
+        onOpen={call => {
+          openDm(call.peerId, call.peerName);
+          setDirectCall(call);
+        }}
+        onClose={() => setDirectCall(undefined)} />
 
       <MemberProfileModal
         member={profileTarget}
@@ -1119,8 +1318,12 @@ export function WorkspaceHub({
       <CreateJoinGroupModal
         visible={createJoinOpen}
         accessToken={accessToken}
-        onClose={() => setCreateJoinOpen(false)}
-        onSuccess={(groupId, groupName) => refreshGroups(groupId, groupName)}
+        linkedToken={linkedToken}
+        onClose={() => { setCreateJoinOpen(false); setLinkedToken(undefined); }}
+        onSuccess={async (groupId, groupName) => {
+          await refreshGroups(groupId, groupName);
+          setTab('chat');
+        }}
       />
 
       <Modal
@@ -1491,6 +1694,50 @@ const hubStyles = StyleSheet.create({
     fontWeight: '500',
   },
   channelLabelActive: { color: mobileColors.text, fontWeight: '600' },
+  voiceErrorRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+    marginLeft: 12,
+    marginTop: 2,
+    marginBottom: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: mobileColors.dangerSurface,
+  },
+  voiceErrorText: { flex: 1, color: mobileColors.danger, fontSize: 12 },
+  voiceRetryBtn: {
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    backgroundColor: mobileColors.primary,
+  },
+  voiceRetryText: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
+  voiceMemberScroll: { maxHeight: 190, marginLeft: 18, marginBottom: 4 },
+  voiceMemberRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+    borderRadius: 8,
+  },
+  voiceAvatarRing: {
+    borderRadius: 16,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  voiceAvatarSpeaking: { borderColor: mobileColors.live },
+  voiceMemberName: { flex: 1, minWidth: 0, color: mobileColors.body, fontSize: 13 },
+  voiceYouBadge: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+    backgroundColor: mobileColors.primary,
+  },
+  voiceYouText: { color: '#FFFFFF', fontSize: 9, fontWeight: '700' },
   circleRow: {
     flexDirection: 'row',
     alignItems: 'center',

@@ -378,3 +378,16 @@
   height: 1px;
   background: var(--divider);
 }
+.directPhoto {
+  display: block;
+  width: min(100%, 260px);
+  overflow: hidden;
+  border-radius: 10px;
+}
+.directPhoto img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--bg-input);
+}

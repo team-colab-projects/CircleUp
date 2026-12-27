@@ -1,5 +1,6 @@
 'use client';
 
+import { groupInviteLink } from '@circleup/circles';
 import { useEffect, useRef, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import type { FriendEntry } from '@circleup/generated/web/groups/v1/groups_pb';
@@ -72,7 +73,7 @@ export function InviteModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visible, groupId]);
 
-  const inviteText = token ? `Join "${groupName}" on CircleUp!\nInvite token: ${token}` : '';
+  const inviteText = token ? `Join "${groupName}" on CircleUp!\n${groupInviteLink(window.location.origin + '/', token)}` : '';
 
   async function copyLink() {
     if (!token) return;
@@ -124,9 +125,9 @@ export function InviteModal({
 
         <div className={styles.infoCard}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span className={styles.sectionLabel}>Invite Token</span>
+            <span className={styles.sectionLabel}>Invite link</span>
             <button type="button" className={styles.secondaryBtn} style={{ minHeight: 28, padding: '0 10px', fontSize: 12 }} disabled={loading} onClick={() => void generate()}>
-              New token
+              New link
             </button>
           </div>
           {loading ? (
@@ -134,14 +135,14 @@ export function InviteModal({
           ) : token ? (
             <>
               <div style={{ background: 'var(--bg-dock)', padding: 10, borderRadius: 8 }}>
-                <span className={styles.mono}>{token}</span>
+                <span className={styles.mono}>{groupInviteLink(window.location.origin + '/', token)}</span>
               </div>
               <button type="button" className={styles.primaryBtn} onClick={() => void copyLink()}>
                 {copied ? 'Copied!' : 'Copy Invite Link'}
               </button>
             </>
           ) : (
-            <p style={{ fontSize: 13, color: 'var(--muted)' }}>No invite token available.</p>
+            <p style={{ fontSize: 13, color: 'var(--muted)' }}>No invite link available.</p>
           )}
         </div>
 

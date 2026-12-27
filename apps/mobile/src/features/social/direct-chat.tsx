@@ -2,7 +2,9 @@ import Feather from '@expo/vector-icons/Feather';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
+  Alert,
   FlatList,
+  Image,
   Pressable,
   StyleSheet,
   Text,
@@ -11,10 +13,21 @@ import {
 } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { ConnectError } from '@connectrpc/connect';
+import { groupInviteToken, previewMessageBody } from '@circleup/circles';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
-import { groupsClient } from '../auth/grpc';
-import { DiscordAvatar } from '../../components/discord-ui';
+import { groupsClient, mediaClient } from '../auth/grpc';
+import { pickMedia } from '../groups/pick-media';
+import { DirectPhoto } from './direct-photo';
+import { DiscordAvatar, DiscordIconButton } from '../../components/discord-ui';
 import { mobileColors as c } from '../mobile-styles';
+
+type Attachment = {
+  file: NonNullable<Awaited<ReturnType<typeof pickMedia>>>;
+  key: string;
+  uploadId?: string;
+  uploaded?: boolean;
+  assetId?: string;
+};
 
 interface DmRow {
   message: ChatEntry;
@@ -60,11 +73,13 @@ export function DirectChat({
   peerName,
   accessToken,
   onMessageSent,
+  onOpenInvite,
   onPressProfile,
 }: {
   peerId: string;
   peerName: string;
   accessToken: string;
+  onOpenInvite?: (message: string) => void;
   onMessageSent?: () => void;
   onPressProfile?: (target: { userId: string; displayName: string; isMe: boolean }) => void;
 }) {
@@ -74,10 +89,16 @@ export function DirectChat({
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState('');
+  const [target, setTarget] = useState<{ kind: 'reply' | 'edit'; message: ChatEntry }>();
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [attachment, setAttachment] = useState<Attachment>();
+  const [picking, setPicking] = useState(false);
+  const [sendingPhoto, setSendingPhoto] = useState(false);
+  const sending = useRef(false);
   const [inputHeight, setInputHeight] = useState(40);
   const list = useRef<FlatList<DmRow>>(null);
-  const retryRef = useRef<{ id: string; body: string } | undefined>(undefined);
+  const retryRef = useRef<{ id: string; body: string; photoId?: string; replyTo?: string } | undefined>(undefined);
 
   const load = useCallback(
     async (signal?: AbortSignal) => {
@@ -99,10 +120,10 @@ export function DirectChat({
         if (signal?.aborted) return;
         setMessages(all);
         setMore(hasMore);
-        setError('');
+        setLoadError('');
       } catch (reason) {
         if (!signal?.aborted) {
-          setError(ConnectError.from(reason).rawMessage || 'Unable to load direct messages.');
+          setLoadError(ConnectError.from(reason).rawMessage || 'Unable to load direct messages.');
         }
       } finally {
         if (!signal?.aborted) setLoading(false);
@@ -128,21 +149,110 @@ export function DirectChat({
     };
   }, [load]);
 
-  async function send() {
-    const body = draft.trim();
-    if (!body || busy) return;
+  async function attachPhoto() {
+    if (picking || sending.current) return;
+    setPicking(true);
+    setError('');
+    try {
+      const file = await pickMedia(false, true);
+      if (!file) return;
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.mime) || file.size <= 0 || file.size > 10 * 1024 * 1024) {
+        setError('Choose a JPEG, PNG or WebP up to 10 MB.');
+        return;
+      }
+      setAttachment({ file, key: randomUUID() });
+      retryRef.current = undefined;
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to open your photo library.');
+    } finally {
+      setPicking(false);
+    }
+  }
+
+  function beginAction(kind: 'reply' | 'edit', message: ChatEntry) {
+    if (busy) return;
+    setTarget({ kind, message });
+    setError('');
+    if (kind === 'edit') {
+      setAttachment(undefined);
+      setDraft(message.body);
+    } else if (target?.kind === 'edit') {
+      setDraft('');
+    }
+  }
+
+  function cancelAction() {
+    if (target?.kind === 'edit') setDraft('');
+    setTarget(undefined);
+    setError('');
+  }
+
+  async function deleteMessage(messageId: string) {
     setBusy(true);
     setError('');
     try {
-      if (!retryRef.current || retryRef.current.body !== body) {
-        retryRef.current = { id: randomUUID(), body };
+      await groupsClient.deleteDirectMessage({ peerId, messageId }, { headers: { Authorization: 'Bearer ' + accessToken } });
+      if (target?.message.messageId === messageId) cancelAction();
+      await load();
+      onMessageSent?.();
+    } catch (reason) {
+      setError(ConnectError.from(reason).rawMessage || 'Unable to delete message.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function send() {
+    const rawBody = draft.trim();
+    if ((!rawBody && !attachment) || sending.current || picking) return;
+    sending.current = true;
+    setBusy(true);
+    setSendingPhoto(Boolean(attachment));
+    setError('');
+    const headers = { Authorization: 'Bearer ' + accessToken };
+    try {
+      if (target?.kind === 'edit') {
+        await groupsClient.editDirectMessage({ peerId, messageId: target.message.messageId, body: rawBody }, { headers: { Authorization: 'Bearer ' + accessToken } });
+        setTarget(undefined);
+        setDraft('');
+        await load();
+        onMessageSent?.();
+        return;
       }
-      await groupsClient.sendDirectMessage(
-        { peerId, messageId: retryRef.current.id, body },
-        { headers: { Authorization: `Bearer ${accessToken}` } },
-      );
+      const body = rawBody;
+      let photoId = attachment?.assetId;
+      if (attachment && !photoId) {
+        const request = {
+          peerId, filename: attachment.file.name,
+          sizeBytes: BigInt(attachment.file.size), contentType: attachment.file.mime,
+        };
+        let uploadId = attachment.uploadId;
+        if (!attachment.uploaded) {
+          const upload = await mediaClient.createUpload(request, {
+            headers: { ...headers, 'idempotency-key': attachment.key },
+          });
+          uploadId = upload.uploadId;
+          await attachment.file.put(upload.uploadUrl);
+          setAttachment({ ...attachment, uploadId, uploaded: true });
+        }
+        if (!uploadId) throw new Error('No photo upload is available. Select the photo again.');
+        const result = await mediaClient.completeUpload({ uploadId }, {
+          headers: { ...headers, 'idempotency-key': attachment.key },
+          timeoutMs: 45000,
+        });
+        photoId = result.assetId;
+        setAttachment({ ...attachment, uploadId, uploaded: true, assetId: photoId });
+      }
+
+      const replyTo = target?.message.messageId;
+      if (!retryRef.current || retryRef.current.replyTo !== replyTo || retryRef.current.body !== body || retryRef.current.photoId !== photoId) {
+        retryRef.current = { id: randomUUID(), body, photoId, replyTo };
+      }
+      await groupsClient.sendDirectMessage({ peerId, messageId: retryRef.current.id, body, photoId, replyTo }, { headers });
       retryRef.current = undefined;
+      setTarget(undefined);
       setDraft('');
+      setAttachment(undefined);
       setInputHeight(40);
       list.current?.scrollToOffset({ offset: 0, animated: true });
       await load();
@@ -150,12 +260,14 @@ export function DirectChat({
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage || 'Unable to send message.');
     } finally {
+      sending.current = false;
       setBusy(false);
+      setSendingPhoto(false);
     }
   }
 
   const rows = useMemo(() => buildRows(messages), [messages]);
-  const canSend = !busy && Boolean(draft.trim());
+  const canSend = !busy && !picking && Boolean(draft.trim() || attachment);
 
   return (
     <View style={s.root}>
@@ -247,9 +359,28 @@ export function DirectChat({
                         <Text style={s.timestamp}>{time}</Text>
                       </View>
                     ) : null}
-                    <Text style={s.body} selectable>
-                      {m.body}
-                    </Text>
+                    {m.replyTo ? <Text style={s.timestamp} numberOfLines={1}>{previewMessageBody(m.quote) || 'Message unavailable'}</Text> : null}
+                    {m.photoId ? <DirectPhoto key={m.photoId} peerId={peerId} photoId={m.photoId} accessToken={accessToken} /> : null}
+                    {(() => {
+                      if (onOpenInvite && groupInviteToken(m.body)) return (
+                        <Pressable accessibilityRole="button" onPress={() => onOpenInvite(m.body)}>
+                          <Text style={s.body}>Join group from invite</Text>
+                        </Pressable>
+                      );
+                      if (!m.photoId || m.body !== 'Photo') return <Text style={s.body} selectable>{previewMessageBody(m.body)}</Text>;
+                      return null;
+                    })()}
+                    {m.edited ? <Text style={s.timestamp}>Edited</Text> : null}
+                    <DiscordIconButton name="more-horizontal" label="Message options" disabled={busy} onPress={() => {
+                      Alert.alert('Message options', undefined, [
+                        { text: 'Reply', onPress: () => beginAction('reply', m) },
+                        ...(m.mine ? [{ text: 'Edit', onPress: () => beginAction('edit', m) }] : []),
+                        ...(m.canDelete ? [{ text: 'Delete', onPress: () => Alert.alert('Delete message?', 'This removes the message from the conversation.', [
+                          { text: 'Cancel', style: 'cancel' },
+                          { text: 'Delete', style: 'destructive', onPress: () => void deleteMessage(m.messageId) },
+                        ]) }] : []),
+                      ], { cancelable: true });
+                    }} />
                   </View>
                 </View>
               </View>
@@ -259,22 +390,38 @@ export function DirectChat({
       )}
 
       <View style={s.footer}>
-        {error ? (
+        {error || loadError ? (
           <View style={s.errorBanner}>
             <Feather name="alert-circle" size={14} color={c.danger} />
             <Text accessibilityRole="alert" style={s.errorText}>
-              {error}
+              {error || loadError}
             </Text>
           </View>
         ) : null}
+        {target ? (
+          <View style={s.attachment}>
+            <Text style={s.attachmentName}>{target.kind === 'edit' ? 'Editing message' : `Replying to ${target.message.author}`}</Text>
+            <DiscordIconButton name="x" label="Cancel message action" disabled={busy} onPress={cancelAction} />
+          </View>
+        ) : null}
+        {attachment ? (
+          <View style={s.attachment}>
+            <Image accessible={false} source={{ uri: attachment.file.uri }} style={s.attachmentImage} />
+            <Text accessibilityLiveRegion="polite" style={s.attachmentName} numberOfLines={1}>
+              {sendingPhoto ? 'Sending photo…' : attachment.file.name}
+            </Text>
+            <DiscordIconButton name="x" label="Remove photo" disabled={busy} onPress={() => setAttachment(undefined)} />
+          </View>
+        ) : null}
         <View style={s.composer}>
+          <DiscordIconButton name="image" label="Attach a photo" disabled={busy || picking || target?.kind === 'edit'} onPress={() => void attachPhoto()} />
           <TextInput
             multiline
             maxLength={2000}
             style={[s.input, { height: inputHeight }]}
-            placeholder={`Message @${peerName}`}
+            placeholder={attachment ? 'Add a caption (optional)…' : `Message @${peerName}`}
             placeholderTextColor={c.secondary}
-            accessibilityLabel={`Message ${peerName}`}
+            accessibilityLabel={attachment ? 'Optional caption' : `Message ${peerName}`}
             editable={!busy}
             value={draft}
             onChangeText={setDraft}
@@ -297,6 +444,7 @@ export function DirectChat({
           </Pressable>
         </View>
       </View>
+
     </View>
   );
 }
@@ -362,13 +510,16 @@ const s = StyleSheet.create({
     backgroundColor: c.dangerSurface,
   },
   errorText: { flex: 1, color: c.danger, fontSize: 12 },
+  attachment: { flexDirection: 'row', gap: 10, alignItems: 'center', padding: 8, backgroundColor: c.surface, borderRadius: 10 },
+  attachmentImage: { width: 48, height: 48, borderRadius: 6 },
+  attachmentName: { flex: 1, color: c.ink, fontSize: 13 },
   composer: {
     flexDirection: 'row',
     alignItems: 'flex-end',
     gap: 6,
     backgroundColor: c.input,
     borderRadius: 22,
-    paddingLeft: 14,
+    paddingLeft: 4,
     paddingRight: 5,
     paddingVertical: 5,
   },

@@ -99,6 +99,62 @@ export interface CancelEventResponse {
   eventId: string;
 }
 
+export interface EditEventRequest {
+  eventId: string;
+  title: string;
+  description: string;
+  startsAt?: Date | undefined;
+  endsAt?: Date | undefined;
+  location?: string | undefined;
+}
+
+export interface EditEventResponse {
+  eventId: string;
+}
+
+export interface ListEventsRequest {
+  groupId: string;
+  cursor: string;
+}
+
+export interface EventItem {
+  eventId: string;
+  title: string;
+  description: string;
+  startsAt?: Date | undefined;
+  endsAt?: Date | undefined;
+  location: string;
+  status: string;
+  myRsvp: RsvpResponse;
+  goingCount: number;
+  maybeCount: number;
+  canManage: boolean;
+}
+
+export interface ListEventsResponse {
+  events: EventItem[];
+  cursor: string;
+}
+
+export interface StartEventCallRequest {
+  eventId: string;
+}
+
+export interface StartEventCallResponse {
+  callId: string;
+}
+
+export interface CreateFromPollRequest {
+  groupId: string;
+  pollId: string;
+  startsAt?: Date | undefined;
+  endsAt?: Date | undefined;
+}
+
+export interface CreateFromPollResponse {
+  eventId: string;
+}
+
 function createBaseCreateEventRequest(): CreateEventRequest {
   return { groupId: "", title: "", description: "", startsAt: undefined, endsAt: undefined, location: undefined };
 }
@@ -641,8 +697,1077 @@ export const CancelEventResponse: MessageFns<CancelEventResponse> = {
   },
 };
 
+function createBaseEditEventRequest(): EditEventRequest {
+  return { eventId: "", title: "", description: "", startsAt: undefined, endsAt: undefined, location: undefined };
+}
+
+export const EditEventRequest: MessageFns<EditEventRequest> = {
+  encode(message: EditEventRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.eventId !== "") {
+      writer.uint32(10).string(message.eventId);
+    }
+    if (message.title !== "") {
+      writer.uint32(18).string(message.title);
+    }
+    if (message.description !== "") {
+      writer.uint32(26).string(message.description);
+    }
+    if (message.startsAt !== undefined) {
+      Timestamp.encode(toTimestamp(message.startsAt), writer.uint32(34).fork()).join();
+    }
+    if (message.endsAt !== undefined) {
+      Timestamp.encode(toTimestamp(message.endsAt), writer.uint32(42).fork()).join();
+    }
+    if (message.location !== undefined) {
+      writer.uint32(50).string(message.location);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): EditEventRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseEditEventRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.eventId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.title = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.description = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.startsAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.endsAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.location = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): EditEventRequest {
+    return {
+      eventId: isSet(object.eventId)
+        ? globalThis.String(object.eventId)
+        : isSet(object.event_id)
+        ? globalThis.String(object.event_id)
+        : "",
+      title: isSet(object.title) ? globalThis.String(object.title) : "",
+      description: isSet(object.description) ? globalThis.String(object.description) : "",
+      startsAt: isSet(object.startsAt)
+        ? fromJsonTimestamp(object.startsAt)
+        : isSet(object.starts_at)
+        ? fromJsonTimestamp(object.starts_at)
+        : undefined,
+      endsAt: isSet(object.endsAt)
+        ? fromJsonTimestamp(object.endsAt)
+        : isSet(object.ends_at)
+        ? fromJsonTimestamp(object.ends_at)
+        : undefined,
+      location: isSet(object.location) ? globalThis.String(object.location) : undefined,
+    };
+  },
+
+  toJSON(message: EditEventRequest): unknown {
+    const obj: any = {};
+    if (message.eventId !== "") {
+      obj.eventId = message.eventId;
+    }
+    if (message.title !== "") {
+      obj.title = message.title;
+    }
+    if (message.description !== "") {
+      obj.description = message.description;
+    }
+    if (message.startsAt !== undefined) {
+      obj.startsAt = message.startsAt.toISOString();
+    }
+    if (message.endsAt !== undefined) {
+      obj.endsAt = message.endsAt.toISOString();
+    }
+    if (message.location !== undefined) {
+      obj.location = message.location;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<EditEventRequest>, I>>(base?: I): EditEventRequest {
+    return EditEventRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<EditEventRequest>, I>>(object: I): EditEventRequest {
+    const message = createBaseEditEventRequest();
+    message.eventId = object.eventId ?? "";
+    message.title = object.title ?? "";
+    message.description = object.description ?? "";
+    message.startsAt = object.startsAt ?? undefined;
+    message.endsAt = object.endsAt ?? undefined;
+    message.location = object.location ?? undefined;
+    return message;
+  },
+};
+
+function createBaseEditEventResponse(): EditEventResponse {
+  return { eventId: "" };
+}
+
+export const EditEventResponse: MessageFns<EditEventResponse> = {
+  encode(message: EditEventResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.eventId !== "") {
+      writer.uint32(10).string(message.eventId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): EditEventResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseEditEventResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.eventId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): EditEventResponse {
+    return {
+      eventId: isSet(object.eventId)
+        ? globalThis.String(object.eventId)
+        : isSet(object.event_id)
+        ? globalThis.String(object.event_id)
+        : "",
+    };
+  },
+
+  toJSON(message: EditEventResponse): unknown {
+    const obj: any = {};
+    if (message.eventId !== "") {
+      obj.eventId = message.eventId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<EditEventResponse>, I>>(base?: I): EditEventResponse {
+    return EditEventResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<EditEventResponse>, I>>(object: I): EditEventResponse {
+    const message = createBaseEditEventResponse();
+    message.eventId = object.eventId ?? "";
+    return message;
+  },
+};
+
+function createBaseListEventsRequest(): ListEventsRequest {
+  return { groupId: "", cursor: "" };
+}
+
+export const ListEventsRequest: MessageFns<ListEventsRequest> = {
+  encode(message: ListEventsRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    if (message.cursor !== "") {
+      writer.uint32(18).string(message.cursor);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListEventsRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListEventsRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.cursor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ListEventsRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      cursor: isSet(object.cursor) ? globalThis.String(object.cursor) : "",
+    };
+  },
+
+  toJSON(message: ListEventsRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.cursor !== "") {
+      obj.cursor = message.cursor;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListEventsRequest>, I>>(base?: I): ListEventsRequest {
+    return ListEventsRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListEventsRequest>, I>>(object: I): ListEventsRequest {
+    const message = createBaseListEventsRequest();
+    message.groupId = object.groupId ?? "";
+    message.cursor = object.cursor ?? "";
+    return message;
+  },
+};
+
+function createBaseEventItem(): EventItem {
+  return {
+    eventId: "",
+    title: "",
+    description: "",
+    startsAt: undefined,
+    endsAt: undefined,
+    location: "",
+    status: "",
+    myRsvp: 0,
+    goingCount: 0,
+    maybeCount: 0,
+    canManage: false,
+  };
+}
+
+export const EventItem: MessageFns<EventItem> = {
+  encode(message: EventItem, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.eventId !== "") {
+      writer.uint32(10).string(message.eventId);
+    }
+    if (message.title !== "") {
+      writer.uint32(18).string(message.title);
+    }
+    if (message.description !== "") {
+      writer.uint32(26).string(message.description);
+    }
+    if (message.startsAt !== undefined) {
+      Timestamp.encode(toTimestamp(message.startsAt), writer.uint32(34).fork()).join();
+    }
+    if (message.endsAt !== undefined) {
+      Timestamp.encode(toTimestamp(message.endsAt), writer.uint32(42).fork()).join();
+    }
+    if (message.location !== "") {
+      writer.uint32(50).string(message.location);
+    }
+    if (message.status !== "") {
+      writer.uint32(58).string(message.status);
+    }
+    if (message.myRsvp !== 0) {
+      writer.uint32(64).int32(message.myRsvp);
+    }
+    if (message.goingCount !== 0) {
+      writer.uint32(72).uint32(message.goingCount);
+    }
+    if (message.maybeCount !== 0) {
+      writer.uint32(80).uint32(message.maybeCount);
+    }
+    if (message.canManage !== false) {
+      writer.uint32(88).bool(message.canManage);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): EventItem {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseEventItem();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.eventId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.title = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.description = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.startsAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.endsAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.location = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.status = reader.string();
+            continue;
+          }
+          case 8: {
+            if (tag !== 64) {
+              break;
+            }
+
+            message.myRsvp = reader.int32() as any;
+            continue;
+          }
+          case 9: {
+            if (tag !== 72) {
+              break;
+            }
+
+            message.goingCount = reader.uint32();
+            continue;
+          }
+          case 10: {
+            if (tag !== 80) {
+              break;
+            }
+
+            message.maybeCount = reader.uint32();
+            continue;
+          }
+          case 11: {
+            if (tag !== 88) {
+              break;
+            }
+
+            message.canManage = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): EventItem {
+    return {
+      eventId: isSet(object.eventId)
+        ? globalThis.String(object.eventId)
+        : isSet(object.event_id)
+        ? globalThis.String(object.event_id)
+        : "",
+      title: isSet(object.title) ? globalThis.String(object.title) : "",
+      description: isSet(object.description) ? globalThis.String(object.description) : "",
+      startsAt: isSet(object.startsAt)
+        ? fromJsonTimestamp(object.startsAt)
+        : isSet(object.starts_at)
+        ? fromJsonTimestamp(object.starts_at)
+        : undefined,
+      endsAt: isSet(object.endsAt)
+        ? fromJsonTimestamp(object.endsAt)
+        : isSet(object.ends_at)
+        ? fromJsonTimestamp(object.ends_at)
+        : undefined,
+      location: isSet(object.location) ? globalThis.String(object.location) : "",
+      status: isSet(object.status) ? globalThis.String(object.status) : "",
+      myRsvp: isSet(object.myRsvp)
+        ? rsvpResponseFromJSON(object.myRsvp)
+        : isSet(object.my_rsvp)
+        ? rsvpResponseFromJSON(object.my_rsvp)
+        : 0,
+      goingCount: isSet(object.goingCount)
+        ? globalThis.Number(object.goingCount)
+        : isSet(object.going_count)
+        ? globalThis.Number(object.going_count)
+        : 0,
+      maybeCount: isSet(object.maybeCount)
+        ? globalThis.Number(object.maybeCount)
+        : isSet(object.maybe_count)
+        ? globalThis.Number(object.maybe_count)
+        : 0,
+      canManage: isSet(object.canManage)
+        ? globalThis.Boolean(object.canManage)
+        : isSet(object.can_manage)
+        ? globalThis.Boolean(object.can_manage)
+        : false,
+    };
+  },
+
+  toJSON(message: EventItem): unknown {
+    const obj: any = {};
+    if (message.eventId !== "") {
+      obj.eventId = message.eventId;
+    }
+    if (message.title !== "") {
+      obj.title = message.title;
+    }
+    if (message.description !== "") {
+      obj.description = message.description;
+    }
+    if (message.startsAt !== undefined) {
+      obj.startsAt = message.startsAt.toISOString();
+    }
+    if (message.endsAt !== undefined) {
+      obj.endsAt = message.endsAt.toISOString();
+    }
+    if (message.location !== "") {
+      obj.location = message.location;
+    }
+    if (message.status !== "") {
+      obj.status = message.status;
+    }
+    if (message.myRsvp !== 0) {
+      obj.myRsvp = rsvpResponseToJSON(message.myRsvp);
+    }
+    if (message.goingCount !== 0) {
+      obj.goingCount = Math.round(message.goingCount);
+    }
+    if (message.maybeCount !== 0) {
+      obj.maybeCount = Math.round(message.maybeCount);
+    }
+    if (message.canManage !== false) {
+      obj.canManage = message.canManage;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<EventItem>, I>>(base?: I): EventItem {
+    return EventItem.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<EventItem>, I>>(object: I): EventItem {
+    const message = createBaseEventItem();
+    message.eventId = object.eventId ?? "";
+    message.title = object.title ?? "";
+    message.description = object.description ?? "";
+    message.startsAt = object.startsAt ?? undefined;
+    message.endsAt = object.endsAt ?? undefined;
+    message.location = object.location ?? "";
+    message.status = object.status ?? "";
+    message.myRsvp = object.myRsvp ?? 0;
+    message.goingCount = object.goingCount ?? 0;
+    message.maybeCount = object.maybeCount ?? 0;
+    message.canManage = object.canManage ?? false;
+    return message;
+  },
+};
+
+function createBaseListEventsResponse(): ListEventsResponse {
+  return { events: [], cursor: "" };
+}
+
+export const ListEventsResponse: MessageFns<ListEventsResponse> = {
+  encode(message: ListEventsResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.events) {
+      EventItem.encode(v!, writer.uint32(10).fork()).join();
+    }
+    if (message.cursor !== "") {
+      writer.uint32(18).string(message.cursor);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListEventsResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListEventsResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.events.push(EventItem.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.cursor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ListEventsResponse {
+    return {
+      events: globalThis.Array.isArray(object?.events) ? object.events.map((e: any) => EventItem.fromJSON(e)) : [],
+      cursor: isSet(object.cursor) ? globalThis.String(object.cursor) : "",
+    };
+  },
+
+  toJSON(message: ListEventsResponse): unknown {
+    const obj: any = {};
+    if (message.events?.length) {
+      obj.events = message.events.map((e) => EventItem.toJSON(e));
+    }
+    if (message.cursor !== "") {
+      obj.cursor = message.cursor;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListEventsResponse>, I>>(base?: I): ListEventsResponse {
+    return ListEventsResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListEventsResponse>, I>>(object: I): ListEventsResponse {
+    const message = createBaseListEventsResponse();
+    message.events = object.events?.map((e) => EventItem.fromPartial(e)) || [];
+    message.cursor = object.cursor ?? "";
+    return message;
+  },
+};
+
+function createBaseStartEventCallRequest(): StartEventCallRequest {
+  return { eventId: "" };
+}
+
+export const StartEventCallRequest: MessageFns<StartEventCallRequest> = {
+  encode(message: StartEventCallRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.eventId !== "") {
+      writer.uint32(10).string(message.eventId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): StartEventCallRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseStartEventCallRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.eventId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): StartEventCallRequest {
+    return {
+      eventId: isSet(object.eventId)
+        ? globalThis.String(object.eventId)
+        : isSet(object.event_id)
+        ? globalThis.String(object.event_id)
+        : "",
+    };
+  },
+
+  toJSON(message: StartEventCallRequest): unknown {
+    const obj: any = {};
+    if (message.eventId !== "") {
+      obj.eventId = message.eventId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<StartEventCallRequest>, I>>(base?: I): StartEventCallRequest {
+    return StartEventCallRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<StartEventCallRequest>, I>>(object: I): StartEventCallRequest {
+    const message = createBaseStartEventCallRequest();
+    message.eventId = object.eventId ?? "";
+    return message;
+  },
+};
+
+function createBaseStartEventCallResponse(): StartEventCallResponse {
+  return { callId: "" };
+}
+
+export const StartEventCallResponse: MessageFns<StartEventCallResponse> = {
+  encode(message: StartEventCallResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.callId !== "") {
+      writer.uint32(10).string(message.callId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): StartEventCallResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseStartEventCallResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.callId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): StartEventCallResponse {
+    return {
+      callId: isSet(object.callId)
+        ? globalThis.String(object.callId)
+        : isSet(object.call_id)
+        ? globalThis.String(object.call_id)
+        : "",
+    };
+  },
+
+  toJSON(message: StartEventCallResponse): unknown {
+    const obj: any = {};
+    if (message.callId !== "") {
+      obj.callId = message.callId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<StartEventCallResponse>, I>>(base?: I): StartEventCallResponse {
+    return StartEventCallResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<StartEventCallResponse>, I>>(object: I): StartEventCallResponse {
+    const message = createBaseStartEventCallResponse();
+    message.callId = object.callId ?? "";
+    return message;
+  },
+};
+
+function createBaseCreateFromPollRequest(): CreateFromPollRequest {
+  return { groupId: "", pollId: "", startsAt: undefined, endsAt: undefined };
+}
+
+export const CreateFromPollRequest: MessageFns<CreateFromPollRequest> = {
+  encode(message: CreateFromPollRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    if (message.pollId !== "") {
+      writer.uint32(18).string(message.pollId);
+    }
+    if (message.startsAt !== undefined) {
+      Timestamp.encode(toTimestamp(message.startsAt), writer.uint32(26).fork()).join();
+    }
+    if (message.endsAt !== undefined) {
+      Timestamp.encode(toTimestamp(message.endsAt), writer.uint32(34).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CreateFromPollRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCreateFromPollRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.pollId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.startsAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.endsAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): CreateFromPollRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      pollId: isSet(object.pollId)
+        ? globalThis.String(object.pollId)
+        : isSet(object.poll_id)
+        ? globalThis.String(object.poll_id)
+        : "",
+      startsAt: isSet(object.startsAt)
+        ? fromJsonTimestamp(object.startsAt)
+        : isSet(object.starts_at)
+        ? fromJsonTimestamp(object.starts_at)
+        : undefined,
+      endsAt: isSet(object.endsAt)
+        ? fromJsonTimestamp(object.endsAt)
+        : isSet(object.ends_at)
+        ? fromJsonTimestamp(object.ends_at)
+        : undefined,
+    };
+  },
+
+  toJSON(message: CreateFromPollRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.pollId !== "") {
+      obj.pollId = message.pollId;
+    }
+    if (message.startsAt !== undefined) {
+      obj.startsAt = message.startsAt.toISOString();
+    }
+    if (message.endsAt !== undefined) {
+      obj.endsAt = message.endsAt.toISOString();
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<CreateFromPollRequest>, I>>(base?: I): CreateFromPollRequest {
+    return CreateFromPollRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<CreateFromPollRequest>, I>>(object: I): CreateFromPollRequest {
+    const message = createBaseCreateFromPollRequest();
+    message.groupId = object.groupId ?? "";
+    message.pollId = object.pollId ?? "";
+    message.startsAt = object.startsAt ?? undefined;
+    message.endsAt = object.endsAt ?? undefined;
+    return message;
+  },
+};
+
+function createBaseCreateFromPollResponse(): CreateFromPollResponse {
+  return { eventId: "" };
+}
+
+export const CreateFromPollResponse: MessageFns<CreateFromPollResponse> = {
+  encode(message: CreateFromPollResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.eventId !== "") {
+      writer.uint32(10).string(message.eventId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CreateFromPollResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCreateFromPollResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.eventId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): CreateFromPollResponse {
+    return {
+      eventId: isSet(object.eventId)
+        ? globalThis.String(object.eventId)
+        : isSet(object.event_id)
+        ? globalThis.String(object.event_id)
+        : "",
+    };
+  },
+
+  toJSON(message: CreateFromPollResponse): unknown {
+    const obj: any = {};
+    if (message.eventId !== "") {
+      obj.eventId = message.eventId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<CreateFromPollResponse>, I>>(base?: I): CreateFromPollResponse {
+    return CreateFromPollResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<CreateFromPollResponse>, I>>(object: I): CreateFromPollResponse {
+    const message = createBaseCreateFromPollResponse();
+    message.eventId = object.eventId ?? "";
+    return message;
+  },
+};
+
 export type EventsServiceService = typeof EventsServiceService;
 export const EventsServiceService = {
+  editEvent: {
+    path: "/events.v1.EventsService/EditEvent" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: EditEventRequest): Buffer => Buffer.from(EditEventRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): EditEventRequest => EditEventRequest.decode(value),
+    responseSerialize: (value: EditEventResponse): Buffer => Buffer.from(EditEventResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): EditEventResponse => EditEventResponse.decode(value),
+  },
+  listEvents: {
+    path: "/events.v1.EventsService/ListEvents" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ListEventsRequest): Buffer => Buffer.from(ListEventsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListEventsRequest => ListEventsRequest.decode(value),
+    responseSerialize: (value: ListEventsResponse): Buffer => Buffer.from(ListEventsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListEventsResponse => ListEventsResponse.decode(value),
+  },
+  startEventCall: {
+    path: "/events.v1.EventsService/StartEventCall" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: StartEventCallRequest): Buffer =>
+      Buffer.from(StartEventCallRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): StartEventCallRequest => StartEventCallRequest.decode(value),
+    responseSerialize: (value: StartEventCallResponse): Buffer =>
+      Buffer.from(StartEventCallResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): StartEventCallResponse => StartEventCallResponse.decode(value),
+  },
+  createFromPoll: {
+    path: "/events.v1.EventsService/CreateFromPoll" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: CreateFromPollRequest): Buffer =>
+      Buffer.from(CreateFromPollRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): CreateFromPollRequest => CreateFromPollRequest.decode(value),
+    responseSerialize: (value: CreateFromPollResponse): Buffer =>
+      Buffer.from(CreateFromPollResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): CreateFromPollResponse => CreateFromPollResponse.decode(value),
+  },
   createEvent: {
     path: "/events.v1.EventsService/CreateEvent" as const,
     requestStream: false as const,
@@ -673,12 +1798,76 @@ export const EventsServiceService = {
 } as const;
 
 export interface EventsServiceServer extends UntypedServiceImplementation {
+  editEvent: handleUnaryCall<EditEventRequest, EditEventResponse>;
+  listEvents: handleUnaryCall<ListEventsRequest, ListEventsResponse>;
+  startEventCall: handleUnaryCall<StartEventCallRequest, StartEventCallResponse>;
+  createFromPoll: handleUnaryCall<CreateFromPollRequest, CreateFromPollResponse>;
   createEvent: handleUnaryCall<CreateEventRequest, CreateEventResponse>;
   setRsvp: handleUnaryCall<SetRSVPRequest, SetRSVPResponse>;
   cancelEvent: handleUnaryCall<CancelEventRequest, CancelEventResponse>;
 }
 
 export interface EventsServiceClient extends Client {
+  editEvent(
+    request: EditEventRequest,
+    callback: (error: ServiceError | null, response: EditEventResponse) => void,
+  ): ClientUnaryCall;
+  editEvent(
+    request: EditEventRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: EditEventResponse) => void,
+  ): ClientUnaryCall;
+  editEvent(
+    request: EditEventRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: EditEventResponse) => void,
+  ): ClientUnaryCall;
+  listEvents(
+    request: ListEventsRequest,
+    callback: (error: ServiceError | null, response: ListEventsResponse) => void,
+  ): ClientUnaryCall;
+  listEvents(
+    request: ListEventsRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ListEventsResponse) => void,
+  ): ClientUnaryCall;
+  listEvents(
+    request: ListEventsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ListEventsResponse) => void,
+  ): ClientUnaryCall;
+  startEventCall(
+    request: StartEventCallRequest,
+    callback: (error: ServiceError | null, response: StartEventCallResponse) => void,
+  ): ClientUnaryCall;
+  startEventCall(
+    request: StartEventCallRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: StartEventCallResponse) => void,
+  ): ClientUnaryCall;
+  startEventCall(
+    request: StartEventCallRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: StartEventCallResponse) => void,
+  ): ClientUnaryCall;
+  createFromPoll(
+    request: CreateFromPollRequest,
+    callback: (error: ServiceError | null, response: CreateFromPollResponse) => void,
+  ): ClientUnaryCall;
+  createFromPoll(
+    request: CreateFromPollRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: CreateFromPollResponse) => void,
+  ): ClientUnaryCall;
+  createFromPoll(
+    request: CreateFromPollRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: CreateFromPollResponse) => void,
+  ): ClientUnaryCall;
   createEvent(
     request: CreateEventRequest,
     callback: (error: ServiceError | null, response: CreateEventResponse) => void,

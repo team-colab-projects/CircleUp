@@ -7,6 +7,7 @@ import { instant,stamp,valid,Stamp } from './domain';
 
 type Details={title:string;description?:string;location?:string;startsAt:Stamp;endsAt:Stamp};
 type Id={eventId:string};
+const rsvpResponses = [null, 'GOING', 'DECLINED', 'MAYBE'] as const;
 function fields(r:Details){
   const startsAt=instant(r.startsAt),endsAt=instant(r.endsAt);
   check(valid(startsAt,endsAt)&&r.title?.trim()&&r.title.length<=200,'Invalid title or time range');
@@ -78,7 +79,7 @@ export class EventsController {
   @GrpcMethod('EventsService','SetRSVP')
   async setRSVP(r:Id & {response:number},md:Metadata){
     const {id:eventId}=await access(r,md),userId=actor(md);
-    const response=([null,'GOING','DECLINED','MAYBE'] as const)[r.response];
+    const response=rsvpResponses[r.response];
     check(response,'Invalid response');
     return mutate(md,'rsvp',r,async tx=>{
       await lock(tx,eventId);
@@ -88,9 +89,37 @@ export class EventsController {
   }
   @GrpcMethod('EventsService','ListEvents')
   async list(r:{groupId:string;cursor?:string},md:Metadata){
-    await member(md,r.groupId);
-    const rows=await db.event.findMany({where:{groupId:r.groupId,id:r.cursor?{gt:uuid(r.cursor)}:undefined},orderBy:{id:'asc'},take:51});
-    return {events:rows.slice(0,50).map(e=>({...e,eventId:e.id,startsAt:stamp(e.startsAt),endsAt:stamp(e.endsAt)})),cursor:rows.length>50?rows[49].id:''};
+    const role = await member(md, r.groupId);
+    const userId = actor(md);
+    const rows = await db.event.findMany({
+      where: { groupId: r.groupId, id: r.cursor ? { gt: uuid(r.cursor) } : undefined },
+      orderBy: { id: 'asc' },
+      take: 51,
+      include: { rsvps: { where: { userId }, select: { response: true } } },
+    });
+    const page = rows.slice(0, 50);
+    const totals = page.length ? await db.eventRSVP.groupBy({
+      by: ['eventId', 'response'],
+      where: { eventId: { in: page.map(event => event.id) }, response: { in: ['GOING', 'MAYBE'] } },
+      _count: { _all: true },
+    }) : [];
+    const counts = new Map(totals.map(row => [row.eventId + ':' + row.response, row._count._all]));
+    return {
+      events: page.map(event => ({
+        eventId: event.id,
+        title: event.title,
+        description: event.description,
+        location: event.location,
+        status: event.status,
+        startsAt: stamp(event.startsAt),
+        endsAt: stamp(event.endsAt),
+        myRsvp: rsvpResponses.indexOf(event.rsvps[0]?.response ?? null),
+        goingCount: counts.get(event.id + ':GOING') ?? 0,
+        maybeCount: counts.get(event.id + ':MAYBE') ?? 0,
+        canManage: event.creatorId === userId || role === 'OWNER' || role === 'ADMIN',
+      })),
+      cursor: rows.length > 50 ? page[49].id : '',
+    };
   }
   @GrpcMethod('EventsService','StartEventCall')
   async start(r:Id,md:Metadata){

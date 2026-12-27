@@ -14,6 +14,7 @@ export function Polls() {
       api,
       ui,
       demo,
+      planPollEvent,
       group: { groupId },
     } = useCircle(),
     { Box, Label, Button, Field } = ui;
@@ -236,6 +237,7 @@ export function Polls() {
                 ))}
                 {!!error && <Label kind="error">{error}</Label>}
                 {current.closed ? (
+                  <>
                   <Label kind="good">
                     {current.tie
                       ? 'Tie'
@@ -243,6 +245,11 @@ export function Polls() {
                         ? 'Winner · ' + current.winner
                         : 'No votes'}
                   </Label>
+                  {current.winner && !demo && (
+                    <Button primary label="Plan an event from this result" disabled={pending}
+                      on={() => planPollEvent({ id: pollId, title: current.winner })} />
+                  )}
+                  </>
                 ) : (
                   <Button
                     danger

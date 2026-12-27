@@ -41,7 +41,7 @@ export class VerificationService implements OnModuleDestroy {
 
     if (issued) {
       try {
-        const link = new URL(process.env.EMAIL_VERIFICATION_URL ?? 'http://localhost:3001/verify-email');
+        const link = new URL(process.env.EMAIL_VERIFICATION_URL?.trim() || 'http://localhost:3001/verify-email');
         link.searchParams.set('token', token);
         const client = this.notifications.getService<VerificationEmailClient>('VerificationEmailService');
         const result = await firstValueFrom(client.sendVerificationEmail({ email: normalized, verificationUrl: link.toString() }, { deadline: new Date(Date.now() + 10000) }));

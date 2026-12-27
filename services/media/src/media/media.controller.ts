@@ -122,13 +122,20 @@ export class MediaController {
     const userId = actor(md);
     const rows=await db.mediaAsset.findMany({where:{groupId,directPeerId:null,contentType:{in:ALLOWED_MEDIA_TYPES},albumId:r.albumId?uuid(r.albumId):undefined,
       id:r.cursor?{gt:uuid(r.cursor)}:undefined},orderBy:{id:'asc'},take:11,include:{album:true}});
-    const photos=[];
-    for(const row of rows.slice(0,10)){
-      photos.push({assetId:row.id,albumId:row.albumId??'',isCover:row.album?.coverId===row.id,
-        contentType: row.contentType, canDelete: row.uploaderId === userId || manages(role),
-        url:await object<string>('get',row.objectKey),thumbnail:await object<string>('get',row.thumbnailKey??row.objectKey)});
-    }
-    return {photos,cursor:rows.length>10?rows[9].id:''};
+    const page = rows.slice(0, 10);
+    const keys = [...new Set(page.flatMap(row => [row.objectKey, row.thumbnailKey ?? row.objectKey]))];
+    const signedUrls = keys.length ? await object<string[]>('get_many', '', { keys }) : [];
+    const urlsByKey = new Map(keys.map((key, index) => [key, signedUrls[index]]));
+    const photos = page.map(row => ({
+      assetId: row.id,
+      albumId: row.albumId ?? '',
+      isCover: row.album?.coverId === row.id,
+      contentType: row.contentType,
+      canDelete: row.uploaderId === userId || manages(role),
+      url: urlsByKey.get(row.objectKey),
+      thumbnail: urlsByKey.get(row.thumbnailKey ?? row.objectKey),
+    }));
+    return { photos, cursor: rows.length > 10 ? page[9].id : '' };
   }
 
   @GrpcMethod('MediaService','ListAlbums')

@@ -38,7 +38,7 @@ def run(req):
     internal_endpoint = os.getenv('S3_ENDPOINT') or None
     gateway = os.getenv('MEDIA_GATEWAY_URL')
     public_endpoint = internal_endpoint if gateway else os.getenv('S3_PUBLIC_ENDPOINT') or internal_endpoint
-    endpoint = public_endpoint if op in ('put', 'get') else internal_endpoint
+    endpoint = public_endpoint if op in ('put', 'get', 'get_many') else internal_endpoint
     s3 = boto3.client(
         's3',
         endpoint_url=endpoint,
@@ -53,9 +53,15 @@ def run(req):
         params.update(ContentType=req['mime'], ContentLength=req['size'])
         url = s3.generate_presigned_url('put_object', Params=params, ExpiresIn=600)
         return through_gateway(url, gateway, key)
-    if op == 'get':
-        url = s3.generate_presigned_url('get_object', Params=params, ExpiresIn=180)
-        return through_gateway(url, gateway, key)
+    if op in ('get', 'get_many'):
+        def download_url(object_key):
+            url = s3.generate_presigned_url(
+                'get_object', Params=dict(Bucket=bucket, Key=object_key), ExpiresIn=180,
+            )
+            return through_gateway(url, gateway, object_key)
+        if op == 'get':
+            return download_url(key)
+        return [download_url(object_key) for object_key in req['keys']]
     if op == 'delete':
         for suffix in ('', '.thumb'):
             s3.delete_object(Bucket=bucket, Key=key + suffix)

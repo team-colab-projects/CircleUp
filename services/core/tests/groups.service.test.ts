@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { GrpcAppError, GrpcStatusCode, type ActorContext, type DomainEvent, type EventPublisher } from '@circleup/common';
 import { PrismaClient } from '../generated/prisma';
+import { SocialService } from '../src/groups/social.service';
 import { GroupsService } from '../src/groups/groups.service';
 import { GroupRoleProto, GroupStatusProto } from '../src/groups/groups.types';
 
@@ -342,4 +343,38 @@ test('leaveGroup blocks OWNER from leaving and emits group.member.removed for me
   assert.equal(leftDeleted, true);
   assert.equal(published[0].name, 'group.member.removed');
   assert.deepEqual(published[0].payload, { groupId: GROUP_ID, userId: MEMBER_ID });
+});
+
+test('social overview returns existing friends and incoming requests when DM previews fail', async () => {
+  const owner = { id: OWNER_ID, profile: { displayName: 'Owner' } };
+  const friend = { id: MEMBER_ID, profile: { displayName: 'Friend' } };
+  const sender = { id: '00000000-0000-4000-8000-000000000003', profile: { displayName: 'Sender' } };
+  const createdAt = new Date('2026-01-01T00:00:00Z');
+  const tx = {
+    userBlock: { findMany: async () => [] },
+    friendship: {
+      findMany: async () => [
+        { id: 'friendship', requesterId: owner.id, requester: owner, addressee: friend, status: 'ACCEPTED', createdAt },
+        { id: 'incoming', requesterId: sender.id, requester: sender, addressee: owner, status: 'PENDING', createdAt },
+      ],
+    },
+  };
+  let previewFails = false;
+  const db = {
+    $transaction: async (fn: (client: typeof tx) => Promise<unknown>) => fn(tx),
+    $queryRaw: async () => {
+      if (previewFails) throw new Error('Preview query failed');
+      return [{ pairKey: `${OWNER_ID}:${MEMBER_ID}`, body: 'Hello', createdAt, senderId: MEMBER_ID }];
+    },
+  } as unknown as PrismaClient;
+  const service = new SocialService(db);
+
+  const before = await service.listSocialOverview(ownerActor);
+  assert.equal(before.friends[0]?.lastMessage, 'Hello');
+
+  previewFails = true;
+  const result = await service.listSocialOverview(ownerActor);
+  assert.equal(result.friends[0]?.userId, MEMBER_ID);
+  assert.equal(result.friends[0]?.lastMessage, '');
+  assert.equal(result.incoming[0]?.userId, sender.id);
 });

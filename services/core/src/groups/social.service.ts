@@ -1,6 +1,6 @@
-import { Inject, Injectable } from '@nestjs/common';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { GrpcAppError, type ActorContext } from '@circleup/common';
-import { PrismaClient, type Prisma } from '../../generated/prisma';
+import { PrismaClient, Prisma } from '../../generated/prisma';
 import { parseUuid } from './groups.types';
 
 type Input = Record<string, unknown>;
@@ -12,6 +12,8 @@ function pairKey(a: string, b: string): string {
 
 @Injectable()
 export class SocialService {
+  private readonly logger = new Logger(SocialService.name);
+
   constructor(@Inject(PrismaClient) private readonly db: PrismaClient) {}
 
   private async blockedSet(tx: Prisma.TransactionClient, userId: string): Promise<Set<string>> {
@@ -155,7 +157,7 @@ export class SocialService {
   }
 
   async listSocialOverview(actor: ActorContext) {
-    return this.db.$transaction(async tx => {
+    const { friends, incoming, outgoing, pairKeys } = await this.db.$transaction(async tx => {
       const blocked = await this.blockedSet(tx, actor.userId);
       const rows = await tx.friendship.findMany({
         where: {
@@ -206,13 +208,24 @@ export class SocialService {
         }
       }
 
+      return { friends, incoming, outgoing, pairKeys };
+    });
+
+    try {
       if (pairKeys.length > 0) {
-        const recent = await tx.directMessage.findMany({
-          where: { pairKey: { in: pairKeys }, deletedAt: null },
-          orderBy: { sequence: 'desc' },
-          distinct: ['pairKey'],
-          select: { pairKey: true, body: true, createdAt: true, senderId: true },
-        });
+        const recent = await this.db.$queryRaw<Array<{
+          pairKey: string; body: string; createdAt: Date; senderId: string;
+        }>>`
+          SELECT latest."pairKey", latest."body", latest."createdAt", latest."senderId"
+          FROM unnest(ARRAY[${Prisma.join(pairKeys)}]::text[]) AS pairs("pairKey")
+          CROSS JOIN LATERAL (
+            SELECT "pairKey", "body", "createdAt", "senderId"
+            FROM "DirectMessage"
+            WHERE "pairKey" = pairs."pairKey" AND "deletedAt" IS NULL
+            ORDER BY "sequence" DESC
+            LIMIT 1
+          ) AS latest
+        `;
         const latestByPair = new Map(recent.map(m => [m.pairKey, m]));
         for (const f of friends) {
           const msg = latestByPair.get(pairKey(actor.userId, f.userId));
@@ -228,9 +241,11 @@ export class SocialService {
           return tb.localeCompare(ta);
         });
       }
-
-      return { friends, incoming, outgoing };
-    });
+    } catch {
+      // A preview lookup failure must not hide the friendship or request lists.
+      this.logger.warn(`Unable to load direct message previews for request ${actor.requestId}.`);
+    }
+    return { friends, incoming, outgoing };
   }
 
   async listDirectMessages(input: Input, actor: ActorContext) {

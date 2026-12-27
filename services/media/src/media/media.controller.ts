@@ -7,7 +7,7 @@ import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { resolve } from 'node:path';
 import { actor,check,db,directConversation,member,mutate,uuid,Tx } from './support';
-import { accepts, IMAGE_TYPES, manages } from './domain';
+import { accepts, ALLOWED_MEDIA_TYPES, IMAGE_TYPES, manages } from './domain';
 
 async function object<T>(op:string,key:string,args:object={}):Promise<T>{
   const worker = resolve(__dirname, '../../worker/storage.py');
@@ -120,7 +120,7 @@ export class MediaController {
     const groupId=uuid(r.groupId);
     const role = await member(md,groupId);
     const userId = actor(md);
-    const rows=await db.mediaAsset.findMany({where:{groupId,directPeerId:null,albumId:r.albumId?uuid(r.albumId):undefined,
+    const rows=await db.mediaAsset.findMany({where:{groupId,directPeerId:null,contentType:{in:ALLOWED_MEDIA_TYPES},albumId:r.albumId?uuid(r.albumId):undefined,
       id:r.cursor?{gt:uuid(r.cursor)}:undefined},orderBy:{id:'asc'},take:11,include:{album:true}});
     const photos=[];
     for(const row of rows.slice(0,10)){
@@ -139,7 +139,7 @@ export class MediaController {
       where: { groupId, ...(r.cursor ? { id: { gt: uuid(r.cursor) } } : {}) },
       orderBy: { id: 'asc' },
       take: 51,
-      select: { id: true, name: true, _count: { select: { assets: true } } },
+      select: { id: true, name: true, _count: { select: { assets: { where: { contentType: { in: ALLOWED_MEDIA_TYPES } } } } } },
     });
     const page = rows.slice(0, 50);
     return {
@@ -154,7 +154,7 @@ export class MediaController {
     const peer = uuid(r.peerId);
     const conversation = await directConversation(md, peer);
     const photo = await db.mediaAsset.findFirst({
-      where: { id: uuid(r.assetId), groupId: conversation, OR: [
+      where: { id: uuid(r.assetId), groupId: conversation, contentType: { in: IMAGE_TYPES }, OR: [
         { uploaderId: me, directPeerId: peer },
         { uploaderId: peer, directPeerId: me },
       ] },
@@ -173,7 +173,7 @@ export class MediaController {
     const groupId = uuid(r.groupId);
     const role = await member(md, groupId);
     const photo = await db.mediaAsset.findFirst({
-      where: { id: uuid(r.assetId), groupId, directPeerId: null },
+      where: { id: uuid(r.assetId), groupId, directPeerId: null, contentType: { in: IMAGE_TYPES } },
       include: { album: true },
     });
     check(photo, 'Photo unavailable in this group', status.NOT_FOUND);

@@ -173,6 +173,8 @@ test('Core controller guard metadata protects all non-public RPCs and enforces r
     [GroupsController, 'listMessages'],
     [GroupsController, 'sendMessage'],
     [GroupsController, 'editMessage'],
+    [GroupsController, 'editDirectMessage'],
+    [GroupsController, 'deleteDirectMessage'],
     [GroupsController, 'deleteMessage'],
     [GroupsController, 'sendFriendRequest'],
     [GroupsController, 'respondFriendRequest'],

@@ -6,6 +6,7 @@ import { Prisma, PrismaClient } from '../../generated/prisma';
 import { defaultMaxDurationSeconds, defaultMaxParticipants, ringTimeoutSeconds } from '../config';
 import { CallsEventsPort, CallsEventsService } from './calls-events.service';
 import {
+  ActorContext,
   buildRoomId,
   decodeCallCursor,
   encodeCallCursor,
@@ -26,6 +27,10 @@ import { LiveKitPort, LiveKitService } from './livekit.service';
 import { NotificationsCallsPort, NotificationsClientService } from './notifications-client.service';
 
 const ADMIN_GROUP_ROLES = new Set(['OWNER', 'ADMIN']);
+
+function isGroupVoiceRoom(call: { directRecipientId?: string | null; eventId?: string | null }): boolean {
+  return !call.directRecipientId && !call.eventId;
+}
 
 export interface LifecycleSweepResult {
   cancelledPending: number;
@@ -53,6 +58,7 @@ export class CallsService implements OnModuleDestroy {
       id: string;
       groupId: string;
       eventId: string | null;
+      directRecipientId?: string | null;
       createdById: string;
       roomId: string;
       type: 'AUDIO' | 'VIDEO';
@@ -66,6 +72,7 @@ export class CallsService implements OnModuleDestroy {
   ) {
     return {
       callId: call.id,
+      ...(call.directRecipientId ? { directRecipientId: call.directRecipientId } : {}),
       groupId: call.groupId,
       ...(call.eventId ? { eventId: call.eventId } : {}),
       createdById: call.createdById,
@@ -85,54 +92,141 @@ export class CallsService implements OnModuleDestroy {
     };
   }
 
+  private async assertCallAccess(call: { groupId: string; createdById: string; directRecipientId?: string | null }, actor: ActorContext) {
+    if (!call.directRecipientId) {
+      await this.core.assertMembership(call.groupId, actor);
+      return;
+    }
+    const peer = actor.userId === call.createdById ? call.directRecipientId
+      : actor.userId === call.directRecipientId ? call.createdById : undefined;
+    if (!peer || await this.core.getDirectConversation(peer, actor) !== call.groupId) {
+      throwRpc(GrpcAppError.permissionDenied('You cannot access this direct call.', actor.requestId));
+    }
+  }
+
   async startCall(input: Record<string, unknown>, metadata?: Metadata) {
     const actor = requireActor(metadata);
-    const groupId = parseUuid(input.groupId, 'groupId', actor.requestId);
+    const directRecipientId = parseOptionalUuid(input.peerId, 'peerId', actor.requestId);
     const eventId = parseOptionalUuid(input.eventId, 'eventId', actor.requestId);
     const callType = fromProtoCallType(input.type, actor.requestId);
-
-    await this.core.assertMembership(groupId, actor);
+    if (directRecipientId && (input.groupId || eventId)) {
+      throwRpc(GrpcAppError.invalidArgument('Choose a group or a direct call.', actor.requestId));
+    }
+    const groupId = directRecipientId
+      ? await this.core.getDirectConversation(directRecipientId, actor)
+      : parseUuid(input.groupId, 'groupId', actor.requestId);
+    if (!directRecipientId) await this.core.assertMembership(groupId, actor);
     await this.core.assertCallsFeatureEnabled(actor);
-    const limits = await this.core.getCallLimits(actor);
 
-    const callId = randomUUID();
-    const roomId = buildRoomId(groupId, callId);
+    const groupVoice = !directRecipientId && !eventId;
+    const limits = groupVoice ? { maxParticipants: 0, maxDurationSeconds: 0 } : await this.core.getCallLimits(actor);
+    const maxParticipants = directRecipientId ? Math.min(2, limits.maxParticipants) : limits.maxParticipants;
 
-    const call = await this.db.call.create({
-      data: {
-        id: callId,
-        groupId,
-        eventId: eventId ?? null,
-        createdById: actor.userId,
-        roomId,
-        type: callType,
-        status: 'PENDING',
-      },
-    });
+    let call: {
+      id: string;
+      groupId: string;
+      eventId: string | null;
+      directRecipientId?: string | null;
+      createdById: string;
+      roomId: string;
+      type: 'AUDIO' | 'VIDEO';
+      status: 'PENDING' | 'ACTIVE' | 'ENDED' | 'CANCELLED';
+      createdAt: Date;
+      endedAt: Date | null;
+    };
+    let created = true;
 
-    await this.livekit.createRoom(roomId, limits.maxParticipants);
+    if (groupVoice) {
+      const result = await this.db.$transaction(async tx => {
+        const lockKey = `group-voice:${groupId}`;
+        await tx.$queryRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))::text`;
+        const existing = await tx.call.findFirst({
+          where: {
+            groupId,
+            directRecipientId: null,
+            eventId: null,
+            status: { in: ['PENDING', 'ACTIVE'] },
+          },
+          orderBy: { createdAt: 'desc' },
+        });
+        if (existing) {
+          return { call: existing, created: false };
+        }
+        const newCallId = randomUUID();
+        const newRoomId = buildRoomId(groupId, newCallId);
+        const createdCall = await tx.call.create({
+          data: {
+            id: newCallId,
+            groupId,
+            directRecipientId: null,
+            eventId: null,
+            createdById: actor.userId,
+            roomId: newRoomId,
+            type: callType,
+            status: 'PENDING',
+          },
+        });
+        return { call: createdCall, created: true };
+      });
+      call = result.call;
+      created = result.created;
+    } else {
+      const callId = randomUUID();
+      const roomId = buildRoomId(groupId, callId);
+      call = await this.db.call.create({
+        data: {
+          id: callId,
+          groupId,
+          directRecipientId,
+          eventId: eventId ?? null,
+          createdById: actor.userId,
+          roomId,
+          type: callType,
+          status: 'PENDING',
+        },
+      }).catch(error => {
+        if (directRecipientId && error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
+          throwRpc(GrpcAppError.failedPrecondition('A call is already in progress in this conversation.', actor.requestId));
+        }
+        throw error;
+      });
+    }
 
-    await this.events.publishGroupEvent(
-      groupId,
-      'call:incoming',
-      {
+    if (created) {
+      try {
+        await this.livekit.createRoom(call.roomId, groupVoice ? undefined : maxParticipants);
+      } catch (error) {
+        if (directRecipientId) {
+          await this.db.call.updateMany({ where: { id: call.id, status: 'PENDING' }, data: { status: 'CANCELLED', endedAt: new Date() } });
+        }
+        throw error;
+      }
+
+      const incoming = {
         callId: call.id,
-        groupId,
-        ...(eventId ? { eventId } : {}),
         startedById: actor.userId,
         type: callType,
         createdAt: call.createdAt.toISOString(),
-      },
-      actor.requestId,
-    );
+      };
+      if (directRecipientId) {
+        await this.events.publishUserEvent(directRecipientId, 'call:incoming', {
+          ...incoming, directRecipientId,
+        }, actor.requestId);
+      } else {
+        await this.events.publishGroupEvent(groupId, 'call:incoming', {
+          ...incoming, groupId, ...(eventId ? { eventId } : {}),
+        }, actor.requestId);
+      }
 
-    this.logger.log(JSON.stringify({ msg: 'call_started', callId: call.id, groupId, callType, requestId: actor.requestId }));
+      this.logger.log(JSON.stringify({ msg: 'call_started', callId: call.id, groupId, callType, requestId: actor.requestId }));
+    }
+
     return {
       callId: call.id,
       roomId: call.roomId,
       status: toProtoCallStatus(call.status),
-      maxParticipants: limits.maxParticipants,
-      maxDurationSeconds: limits.maxDurationSeconds,
+      maxParticipants: groupVoice ? 0 : maxParticipants,
+      maxDurationSeconds: groupVoice ? 0 : limits.maxDurationSeconds,
       createdAt: toProtoTimestamp(call.createdAt),
     };
   }
@@ -173,18 +267,23 @@ export class CallsService implements OnModuleDestroy {
     const call = await this.db.call.findUnique({ where: { id: callId } });
     if (!call) throwRpc(GrpcAppError.notFound('Call not found.', actor.requestId));
 
+    await this.assertCallAccess(call, actor);
     if (call.status === 'ENDED' || call.status === 'CANCELLED') {
       throwRpc(GrpcAppError.failedPrecondition('This call has already ended.', actor.requestId));
     }
 
-    await this.core.assertMembership(call.groupId, actor);
     await this.core.assertCallsFeatureEnabled(actor);
-    const limits = await this.core.getCallLimits(actor);
+    const groupVoice = isGroupVoiceRoom(call);
+    const limits = groupVoice ? { maxParticipants: 0, maxDurationSeconds: 0 } : await this.core.getCallLimits(actor);
 
-    const elapsedSeconds = Math.floor((now.getTime() - call.createdAt.getTime()) / 1000);
-    if (elapsedSeconds >= limits.maxDurationSeconds) {
-      await this.terminateCall(call.id, call.groupId, call.roomId, 'ENDED', now, actor.requestId, 'MAX_DURATION');
-      throwRpc(GrpcAppError.failedPrecondition('This call has reached its maximum duration.', actor.requestId));
+    const maxParticipants = call.directRecipientId ? Math.min(2, limits.maxParticipants) : limits.maxParticipants;
+
+    if (!groupVoice) {
+      const elapsedSeconds = Math.floor((now.getTime() - call.createdAt.getTime()) / 1000);
+      if (elapsedSeconds >= limits.maxDurationSeconds) {
+        await this.terminateCall(call.id, call.groupId, call.roomId, 'ENDED', now, actor.requestId, 'MAX_DURATION');
+        throwRpc(GrpcAppError.failedPrecondition('This call has reached its maximum duration.', actor.requestId));
+      }
     }
 
     let participant = await this.db.callParticipant.findFirst({
@@ -192,11 +291,13 @@ export class CallsService implements OnModuleDestroy {
     });
 
     if (!participant) {
-      const activeCount = await this.db.callParticipant.count({
-        where: { callId: call.id, leftAt: null },
-      });
-      if (activeCount >= limits.maxParticipants) {
-        throwRpc(GrpcAppError.resourceExhausted('This call has reached its maximum participant limit.', actor.requestId));
+      if (!groupVoice) {
+        const activeCount = await this.db.callParticipant.count({
+          where: { callId: call.id, leftAt: null },
+        });
+        if (activeCount >= maxParticipants) {
+          throwRpc(GrpcAppError.resourceExhausted('This call has reached its maximum participant limit.', actor.requestId));
+        }
       }
 
       try {
@@ -217,7 +318,8 @@ export class CallsService implements OnModuleDestroy {
       }
     }
 
-    if (call.status === 'PENDING') {
+    const accepted = !call.directRecipientId || actor.userId === call.directRecipientId || call.status === 'ACTIVE';
+    if (call.status === 'PENDING' && accepted) {
       await this.db.call.updateMany({
         where: { id: call.id, status: 'PENDING' },
         data: { status: 'ACTIVE' },
@@ -252,7 +354,7 @@ export class CallsService implements OnModuleDestroy {
         accessToken: livekit.accessToken,
         expiresAt: toProtoTimestamp(livekit.expiresAt),
       },
-      status: toProtoCallStatus('ACTIVE'),
+      status: toProtoCallStatus(accepted ? 'ACTIVE' : 'PENDING'),
     };
   }
 
@@ -269,6 +371,11 @@ export class CallsService implements OnModuleDestroy {
     });
     if (!participant) {
       throwRpc(GrpcAppError.notFound('Active call participation not found.', actor.requestId));
+    }
+
+    if (call.directRecipientId) {
+      await this.terminateCall(call.id, call.groupId, call.roomId, 'ENDED', now, actor.requestId, 'PARTICIPANT_LEFT');
+      return { callId, participantId: participant.id, leftAt: toProtoTimestamp(now) };
     }
 
     const updated = await this.db.callParticipant.updateMany({
@@ -322,7 +429,10 @@ export class CallsService implements OnModuleDestroy {
     const call = await this.db.call.findUnique({ where: { id: callId } });
     if (!call) throwRpc(GrpcAppError.notFound('Call not found.', actor.requestId));
 
-    if (call.createdById !== actor.userId) {
+    if (call.directRecipientId && call.createdById !== actor.userId && call.directRecipientId !== actor.userId) {
+      throwRpc(GrpcAppError.permissionDenied('You cannot end this direct call.', actor.requestId));
+    }
+    if (!call.directRecipientId && call.createdById !== actor.userId) {
       const membership = await this.core.assertMembership(call.groupId, actor);
       if (!ADMIN_GROUP_ROLES.has(membership.groupRole)) {
         throwRpc(GrpcAppError.permissionDenied('Only the call host or a group admin can end this call.', actor.requestId));
@@ -355,40 +465,56 @@ export class CallsService implements OnModuleDestroy {
     });
     if (!call) throwRpc(GrpcAppError.notFound('Call not found.', actor.requestId));
 
-    await this.core.assertMembership(call.groupId, actor);
-    const limits = await this.core.getCallLimits(actor);
+    await this.assertCallAccess(call, actor);
+    const groupVoice = isGroupVoiceRoom(call);
+    const limits = groupVoice ? { maxParticipants: 0, maxDurationSeconds: 0 } : await this.core.getCallLimits(actor);
 
     return {
-      call: this.mapCallSummary(call, limits.maxParticipants, limits.maxDurationSeconds),
+      call: this.mapCallSummary(
+        call,
+        groupVoice ? 0 : call.directRecipientId ? Math.min(2, limits.maxParticipants) : limits.maxParticipants,
+        groupVoice ? 0 : limits.maxDurationSeconds,
+      ),
     };
   }
 
   async listCalls(input: Record<string, unknown>, metadata?: Metadata) {
     const actor = requireActor(metadata);
-    const groupId = parseUuid(input.groupId, 'groupId', actor.requestId);
+    const peerId = parseOptionalUuid(input.peerId, 'peerId', actor.requestId);
+    const directOnly = input.directOnly === true;
     const statusFilter = fromProtoCallStatus(input.status, actor.requestId);
-    const page = (input.page && typeof input.page === 'object' ? input.page : {}) as { limit?: unknown; cursor?: unknown };
+    const page = (input.page ?? {}) as { limit?: unknown; cursor?: unknown };
     const limit = parsePageLimit(page.limit, actor.requestId);
     const cursor = decodeCallCursor(page.cursor, actor.requestId);
 
-    await this.core.assertMembership(groupId, actor);
-    const limits = await this.core.getCallLimits(actor);
-
-    const where: Prisma.CallWhereInput = {
-      groupId,
-      ...(statusFilter ? { status: statusFilter } : {}),
-      ...(cursor
-        ? {
-            OR: [
-              { createdAt: { lt: cursor.createdAt } },
-              { createdAt: cursor.createdAt, id: { lt: cursor.id } },
-            ],
-          }
-        : {}),
-    };
-
+    let scope: Prisma.CallWhereInput;
+    if (peerId) {
+      const groupId = await this.core.getDirectConversation(peerId, actor);
+      scope = { groupId, OR: [
+        { createdById: actor.userId, directRecipientId: peerId },
+        { createdById: peerId, directRecipientId: actor.userId },
+      ] };
+    } else if (directOnly) {
+      scope = { OR: [
+        { createdById: actor.userId, directRecipientId: { not: null } },
+        { directRecipientId: actor.userId },
+      ], status: { in: ['PENDING', 'ACTIVE'] } };
+    } else {
+      const groupId = parseUuid(input.groupId, 'groupId', actor.requestId);
+      await this.core.assertMembership(groupId, actor);
+      scope = { groupId, directRecipientId: null };
+    }
     const rows = await this.db.call.findMany({
-      where,
+      where: {
+        AND: [
+          scope,
+          ...(statusFilter ? [{ status: statusFilter }] : []),
+          ...(cursor ? [{ OR: [
+            { createdAt: { lt: cursor.createdAt } },
+            { createdAt: cursor.createdAt, id: { lt: cursor.id } },
+          ] }] : []),
+        ],
+      },
       include: { participants: { orderBy: { joinedAt: 'asc' } } },
       orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       take: limit + 1,
@@ -397,9 +523,18 @@ export class CallsService implements OnModuleDestroy {
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
     const last = items[items.length - 1];
+    const needsLimits = items.some(call => !isGroupVoiceRoom(call));
+    const limits = needsLimits ? await this.core.getCallLimits(actor) : { maxParticipants: 0, maxDurationSeconds: 0 };
 
     return {
-      calls: items.map(call => this.mapCallSummary(call, limits.maxParticipants, limits.maxDurationSeconds)),
+      calls: items.map(call => {
+        const groupVoice = isGroupVoiceRoom(call);
+        return this.mapCallSummary(
+          call,
+          groupVoice ? 0 : call.directRecipientId ? Math.min(2, limits.maxParticipants) : limits.maxParticipants,
+          groupVoice ? 0 : limits.maxDurationSeconds,
+        );
+      }),
       page: {
         nextCursor: hasMore && last ? encodeCallCursor({ createdAt: last.createdAt, id: last.id }) : '',
       },
@@ -424,6 +559,9 @@ export class CallsService implements OnModuleDestroy {
 
     if (webhook.event === 'participant_joined' && webhook.participantIdentity && isUuid(webhook.participantIdentity)) {
       const userId = webhook.participantIdentity.toLowerCase();
+      if (call.directRecipientId && userId !== call.directRecipientId && userId !== call.createdById) {
+        return { handled: false, eventType: webhook.event };
+      }
       let participant = await this.db.callParticipant.findFirst({
         where: { callId: call.id, userId, leftAt: null },
       });
@@ -432,7 +570,7 @@ export class CallsService implements OnModuleDestroy {
           data: { callId: call.id, userId, joinedAt: now },
         });
       }
-      if (call.status === 'PENDING') {
+      if (call.status === 'PENDING' && (!call.directRecipientId || userId === call.directRecipientId)) {
         await this.db.call.updateMany({ where: { id: call.id, status: 'PENDING' }, data: { status: 'ACTIVE' } });
       }
       await this.events.publishGroupEvent(
@@ -476,7 +614,7 @@ export class CallsService implements OnModuleDestroy {
           const remaining = await this.db.callParticipant.count({
             where: { callId: call.id, leftAt: null },
           });
-          if (remaining === 0 && (call.status === 'ACTIVE' || call.status === 'PENDING')) {
+          if ((remaining === 0 || call.directRecipientId) && (call.status === 'ACTIVE' || call.status === 'PENDING')) {
             await this.terminateCall(
               call.id,
               call.groupId,
@@ -568,9 +706,14 @@ export class CallsService implements OnModuleDestroy {
       if (done) cancelledPending++;
     }
 
+    // Duration limit only applies to direct calls and event calls, never group voice rooms.
     const durationCutoff = new Date(now.getTime() - defaultMaxDurationSeconds * 1000);
     const activeExpired = await this.db.call.findMany({
-      where: { status: 'ACTIVE', createdAt: { lte: durationCutoff } },
+      where: {
+        status: 'ACTIVE',
+        createdAt: { lte: durationCutoff },
+        OR: [{ directRecipientId: { not: null } }, { eventId: { not: null } }],
+      },
       select: { id: true, groupId: true, roomId: true, eventId: true },
       take: 100,
     });

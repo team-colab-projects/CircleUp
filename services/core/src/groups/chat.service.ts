@@ -53,6 +53,7 @@ export class ChatService {
         more: rows.length > pageSize,
         messages: page.map(row => ({
           messageId: row.id, body: row.body, authorId: row.authorId,
+          photoId: row.photoId ?? undefined,
           author: row.author.profile?.displayName || 'CircleUp user',
           createdAt: row.createdAt.toISOString(), edited: row.edited,
           mine: row.authorId === actor.userId,
@@ -66,8 +67,9 @@ export class ChatService {
   async write(action: 'send' | 'edit' | 'delete', input: Input, actor: ActorContext) {
     const groupId = parseUuid(input.groupId, 'groupId', actor.requestId);
     const messageId = parseUuid(input.messageId, 'messageId', actor.requestId);
+    const photoId = action === 'send' && input.photoId != null ? parseUuid(input.photoId, 'photoId', actor.requestId) : undefined;
     const body = typeof input.body === 'string' ? input.body.trim() : '';
-    if (action !== 'delete' && (!body || body.length > 2000 || body.includes('\0'))) {
+    if (action !== 'delete' && ((!body && !photoId) || body.length > 2000 || body.includes('\0'))) {
       throw GrpcAppError.invalidArgument('Enter 1–2000 characters.', actor.requestId);
     }
     return this.db.$transaction(async tx => {
@@ -81,11 +83,11 @@ export class ChatService {
         }
         // Retries use the original client UUID and never overwrite an edit or deletion.
         await tx.chatMessage.createMany({
-          data: [{ id: messageId, groupId, authorId: actor.userId, body, replyTo }],
+          data: [{ id: messageId, groupId, authorId: actor.userId, body: body || 'Photo', replyTo, photoId }],
           skipDuplicates: true,
         });
         const saved = await tx.chatMessage.findUnique({ where: { id: messageId } });
-        if (saved?.groupId !== groupId || saved.authorId !== actor.userId) {
+        if (saved?.groupId !== groupId || saved.authorId !== actor.userId || (saved.photoId ?? undefined) !== photoId) {
           throw GrpcAppError.invalidArgument('Message ID unavailable.', actor.requestId);
         }
       } else {

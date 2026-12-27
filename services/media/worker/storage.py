@@ -1,6 +1,7 @@
-"""Private S3 bucket. Validated images are re-encoded; GIFs and videos are magic-byte checked and stored."""
+"""Private S3 bucket. Validated images are re-encoded; videos are magic-byte checked and stored."""
 import json, os, sys
 from io import BytesIO
+from urllib.parse import urlsplit
 from PIL import Image, ImageOps
 
 Image.MAX_IMAGE_PIXELS = 25000000
@@ -19,10 +20,7 @@ def render(raw, mime):
             yield buffer.getvalue()
 
 def validate_passthrough(raw, mime):
-    if mime == 'image/gif':
-        if not (raw[:6] in (b'GIF87a', b'GIF89a')):
-            raise ValueError('Invalid GIF')
-    elif mime in ('video/mp4', 'video/quicktime'):
+    if mime in ('video/mp4', 'video/quicktime'):
         if len(raw) < 12 or raw[4:8] != b'ftyp':
             raise ValueError('Invalid video')
     elif mime == 'video/webm':
@@ -34,24 +32,30 @@ def validate_passthrough(raw, mime):
 def run(req):
     import boto3
     from botocore.config import Config
+    bucket = os.environ['MEDIA_BUCKET']
+    key, op = req['key'], req['op']
+    params = dict(Bucket=bucket, Key=key)
+    internal_endpoint = os.getenv('S3_ENDPOINT') or None
+    gateway = os.getenv('MEDIA_GATEWAY_URL')
+    public_endpoint = internal_endpoint if gateway else os.getenv('S3_PUBLIC_ENDPOINT') or internal_endpoint
+    endpoint = public_endpoint if op in ('put', 'get') else internal_endpoint
     s3 = boto3.client(
         's3',
-        endpoint_url=os.getenv('S3_ENDPOINT') or None,
+        endpoint_url=endpoint,
         config=Config(
-            s3={'addressing_style': 'path'} if os.getenv('S3_ENDPOINT') else {},
+            s3={'addressing_style': 'path'} if endpoint else {},
             request_checksum_calculation='when_required',
             signature_version='s3v4',
             retries={'max_attempts': 2},
         ),
     )
-    bucket = os.environ['MEDIA_BUCKET']
-    key, op = req['key'], req['op']
-    params = dict(Bucket=bucket, Key=key)
     if op == 'put':
         params.update(ContentType=req['mime'], ContentLength=req['size'])
-        return s3.generate_presigned_url('put_object', Params=params, ExpiresIn=600)
+        url = s3.generate_presigned_url('put_object', Params=params, ExpiresIn=600)
+        return through_gateway(url, gateway, key)
     if op == 'get':
-        return s3.generate_presigned_url('get_object', Params=params, ExpiresIn=180)
+        url = s3.generate_presigned_url('get_object', Params=params, ExpiresIn=180)
+        return through_gateway(url, gateway, key)
     if op == 'delete':
         for suffix in ('', '.thumb'):
             s3.delete_object(Bucket=bucket, Key=key + suffix)
@@ -71,6 +75,11 @@ def run(req):
     validate_passthrough(raw, mime)
     s3.put_object(Bucket=bucket, Key=req['target'], Body=raw, ContentType=mime)
     return len(raw)
+
+def through_gateway(url, gateway, key):
+    if not gateway:
+        return url
+    return gateway.rstrip('/') + '/api/v1/album-storage/' + key + '?' + urlsplit(url).query
 
 if __name__ == '__main__':
     print(json.dumps(run(json.loads(sys.argv[1]))))

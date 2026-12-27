@@ -18,7 +18,7 @@ export interface VerifiedWebhookEvent {
 }
 
 export interface LiveKitPort {
-  createRoom(roomName: string, maxParticipants: number): Promise<void>;
+  createRoom(roomName: string, maxParticipants?: number): Promise<void>;
   issueJoinToken(params: { roomName: string; userId: string; callType: CallTypeValue; ttlSeconds?: number }): Promise<LiveKitConnectionDetails>;
   removeParticipant(roomName: string, userId: string): Promise<void>;
   deleteRoom(roomName: string): Promise<void>;
@@ -45,10 +45,13 @@ export class LiveKitService implements LiveKitPort {
     return { apiKey: livekitApiKey, apiSecret: livekitApiSecret };
   }
 
-  async createRoom(roomName: string, maxParticipants: number): Promise<void> {
+  async createRoom(roomName: string, maxParticipants?: number): Promise<void> {
     if (!this.roomClient) return;
     try {
-      await this.roomClient.createRoom({ name: roomName, maxParticipants, emptyTimeout: 300 });
+      const options = maxParticipants && maxParticipants > 0
+        ? { name: roomName, maxParticipants, emptyTimeout: 300 }
+        : { name: roomName, emptyTimeout: 300 };
+      await this.roomClient.createRoom(options);
     } catch (error) {
       const message = error instanceof Error ? error.message : 'unknown error';
       this.logger.warn(JSON.stringify({ msg: 'livekit_create_room_warning', roomName, error: message }));

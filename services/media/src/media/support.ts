@@ -25,6 +25,17 @@ export function client(domain: string, service: string, address: string) {
   return new pkg[domain].v1[service](address, credentials.createInsecure());
 }
 const groups = client('groups', 'GroupsService', process.env.CORE_GRPC_ADDRESS ?? 'localhost:50051');
+export async function directConversation(md: Metadata, peerId: string): Promise<string> {
+  const result = await new Promise<{ conversationId: string }>((resolve, reject) =>
+    groups.getDirectConversation({ peerId: uuid(peerId) }, md, { deadline: Date.now() + 2500 },
+      (error: { code: number } | null, data: { conversationId: string }) => {
+        if (!error) resolve(data);
+        else if (error.code === status.PERMISSION_DENIED || error.code === status.INVALID_ARGUMENT) {
+          reject(new RpcException({ code: error.code, message: 'Direct messages are unavailable for this user.' }));
+        } else reject(new RpcException({ code: status.UNAVAILABLE, message: 'Unable to check direct message access.' }));
+      }));
+  return uuid(result.conversationId);
+}
 export async function member(md: Metadata, groupId: string, userId = actor(md)): Promise<string> {
   uuid(groupId);
   uuid(userId);

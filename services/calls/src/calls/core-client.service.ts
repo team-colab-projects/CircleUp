@@ -25,11 +25,15 @@ export interface CallLimits {
 
 export interface CoreCallsPort {
   assertMembership(groupId: string, actor: ActorContext): Promise<MembershipInfo>;
+  getDirectConversation(peerId: string, actor: ActorContext): Promise<string>;
   assertCallsFeatureEnabled(actor: ActorContext): Promise<void>;
   getCallLimits(actor: ActorContext): Promise<CallLimits>;
 }
 
 interface GroupsGrpcClient {
+  getDirectConversation(
+    request: { peerId: string }, metadata: Metadata, options: { deadline: Date },
+  ): Observable<{ conversationId: string }>;
   getMembership(
     request: { groupId: string; userId: string },
     metadata: Metadata,
@@ -99,6 +103,21 @@ export class CoreClientService implements OnModuleInit, CoreCallsPort {
         throwRpc(GrpcAppError.deadlineExceeded('Core membership lookup timed out.', actor.requestId));
       }
       throwRpc(GrpcAppError.unavailable('Unable to verify group membership.', actor.requestId));
+    }
+  }
+
+  async getDirectConversation(peerId: string, actor: ActorContext): Promise<string> {
+    try {
+      const result = await firstValueFrom(this.groupsClient.getDirectConversation(
+        { peerId }, this.buildMetadata(actor), { deadline: new Date(Date.now() + grpcDeadlineMs) },
+      ));
+      return result.conversationId;
+    } catch (error) {
+      const code = (error as { code?: number }).code;
+      if (code === status.PERMISSION_DENIED || code === status.NOT_FOUND || code === status.INVALID_ARGUMENT) {
+        throwRpc(GrpcAppError.permissionDenied('Direct calls are unavailable for this user.', actor.requestId));
+      }
+      throwRpc(GrpcAppError.unavailable('Unable to check direct call access.', actor.requestId));
     }
   }
 

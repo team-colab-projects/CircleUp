@@ -55,6 +55,7 @@ function createFakeCore(overrides: Partial<CoreCallsPort> = {}): CoreCallsPort {
     async assertMembership() {
       return { membershipId: 'mem-1', groupRole: 'MEMBER' };
     },
+    async getDirectConversation() { return GROUP_ID; },
     async assertCallsFeatureEnabled() {},
     async getCallLimits() {
       return { maxParticipants: 8, maxDurationSeconds: 3600 };
@@ -64,7 +65,7 @@ function createFakeCore(overrides: Partial<CoreCallsPort> = {}): CoreCallsPort {
 }
 
 function createFakeLiveKit(webhookResult?: VerifiedWebhookEvent) {
-  const createdRooms: Array<{ roomName: string; maxParticipants: number }> = [];
+  const createdRooms: Array<{ roomName: string; maxParticipants?: number }> = [];
   const removedParticipants: Array<{ roomName: string; userId: string }> = [];
   const deletedRooms: string[] = [];
   const livekit: LiveKitPort = {
@@ -157,7 +158,41 @@ test('startCall rejects invalid call type and unauthenticated caller', async () 
   );
 });
 
-test('joinCall enforces participant cap with RESOURCE_EXHAUSTED', async () => {
+test('a direct call rings only its recipient and stays pending until they join', async () => {
+  const { events, published } = createFakeEvents();
+  const { livekit, createdRooms } = createFakeLiveKit();
+  const { notifications } = createFakeNotifications();
+  const now = new Date();
+  let room: Record<string, unknown>;
+  const db = {
+    call: {
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        room = { ...data, createdAt: now };
+        return room;
+      },
+      findUnique: async () => room,
+      updateMany: async ({ data }: { data: { status: string } }) => {
+        room.status = data.status;
+        return { count: 1 };
+      },
+    },
+    callParticipant: { findFirst: async () => ({ id: PARTICIPANT_ID, joinedAt: now }) },
+  } as unknown as PrismaClient;
+  const service = new CallsService(db, createFakeCore(), livekit, notifications, events);
+
+  const started = await service.startCall({ peerId: OTHER_USER_ID, type: CallTypeProto.VIDEO }, actorMetadata());
+  assert.equal(started.maxParticipants, 2);
+  assert.equal(createdRooms[0].maxParticipants, 2);
+  assert.deepEqual(published.map(event => [event.scope, event.targetId]), [['user', OTHER_USER_ID]]);
+
+  const join = { callId: started.callId };
+  await assert.rejects(service.joinCall(join, actorMetadata(EVENT_ID)), error => rpcCode(error, status.PERMISSION_DENIED));
+  await assert.rejects(service.endCall(join, actorMetadata(EVENT_ID)), error => rpcCode(error, status.PERMISSION_DENIED));
+  assert.equal((await service.joinCall(join, actorMetadata())).status, CallStatusProto.PENDING);
+  assert.equal((await service.joinCall(join, actorMetadata(OTHER_USER_ID))).status, CallStatusProto.ACTIVE);
+});
+
+test('joinCall enforces participant cap for event calls with RESOURCE_EXHAUSTED', async () => {
   const { events } = createFakeEvents();
   const { livekit } = createFakeLiveKit();
   const { notifications } = createFakeNotifications();
@@ -166,6 +201,7 @@ test('joinCall enforces participant cap with RESOURCE_EXHAUSTED', async () => {
       findUnique: async () => ({
         id: CALL_ID,
         groupId: GROUP_ID,
+        eventId: EVENT_ID,
         roomId: 'room-1',
         type: 'AUDIO',
         status: 'ACTIVE',
@@ -188,6 +224,77 @@ test('joinCall enforces participant cap with RESOURCE_EXHAUSTED', async () => {
     ).joinCall({ callId: CALL_ID }, actorMetadata()),
     error => rpcCode(error, status.RESOURCE_EXHAUSTED),
   );
+});
+
+test('group voice room starts without limits and reuses an existing open room', async () => {
+  const { events, published } = createFakeEvents();
+  const { livekit, createdRooms } = createFakeLiveKit();
+  const { notifications } = createFakeNotifications();
+  const now = new Date();
+  let storedRoom: Record<string, unknown> | null = null;
+  const tx = {
+    $queryRaw: async () => [{ result: '' }],
+    call: {
+      findFirst: async () => storedRoom,
+      create: async ({ data }: { data: Record<string, unknown> }) => {
+        storedRoom = { ...data, status: 'PENDING', createdAt: now, endedAt: null };
+        return storedRoom;
+      },
+    },
+  };
+  const db = {
+    $transaction: async <T>(fn: (client: typeof tx) => Promise<T>) => fn(tx),
+  } as unknown as PrismaClient;
+
+  const service = new CallsService(db, createFakeCore(), livekit, notifications, events);
+  const first = await service.startCall({ groupId: GROUP_ID, type: CallTypeProto.AUDIO }, actorMetadata(USER_ID));
+  const second = await service.startCall({ groupId: GROUP_ID, type: CallTypeProto.AUDIO }, actorMetadata(OTHER_USER_ID));
+
+  assert.equal(first.callId, second.callId);
+  assert.equal(first.roomId, second.roomId);
+  assert.equal(first.maxParticipants, 0);
+  assert.equal(first.maxDurationSeconds, 0);
+  assert.equal(createdRooms.length, 1);
+  assert.equal(createdRooms[0].maxParticipants, undefined);
+  assert.equal(published.length, 1);
+});
+
+test('group voice joinCall ignores participant cap and max duration', async () => {
+  const { events, published } = createFakeEvents();
+  const { livekit } = createFakeLiveKit();
+  const { notifications } = createFakeNotifications();
+  const longAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const db = {
+    call: {
+      findUnique: async () => ({
+        id: CALL_ID,
+        groupId: GROUP_ID,
+        eventId: null,
+        directRecipientId: null,
+        roomId: 'room-group',
+        type: 'AUDIO',
+        status: 'ACTIVE',
+        createdAt: longAgo,
+      }),
+    },
+    callParticipant: {
+      findFirst: async () => null,
+      count: async () => 999,
+      create: async () => ({ id: PARTICIPANT_ID, callId: CALL_ID, userId: USER_ID, joinedAt: new Date(), leftAt: null }),
+    },
+  } as unknown as PrismaClient;
+
+  const result = await new CallsService(
+    db,
+    createFakeCore({ getCallLimits: async () => ({ maxParticipants: 2, maxDurationSeconds: 60 }) }),
+    livekit,
+    notifications,
+    events,
+  ).joinCall({ callId: CALL_ID }, actorMetadata());
+
+  assert.equal(result.participantId, PARTICIPANT_ID);
+  assert.equal(result.status, CallStatusProto.ACTIVE);
+  assert.equal(published[0].event, 'call:participant.joined');
 });
 
 test('joinCall transitions PENDING to ACTIVE, issues LiveKit token, and emits joined event', async () => {
@@ -329,15 +436,19 @@ test('processLiveKitWebhook rejects invalid signature and ends call on room_fini
   assert.deepEqual(okLk.deletedRooms, []);
 });
 
-test('enforceLifecycleLimits cancels timed-out pending calls and ends over-duration calls', async () => {
+test('enforceLifecycleLimits cancels timed-out pending calls and excludes active group voice rooms from duration cutoff', async () => {
   const { events, published } = createFakeEvents();
   const { livekit, deletedRooms } = createFakeLiveKit();
+  let activeWhere: Record<string, unknown> | undefined;
   const db = {
     call: {
-      findMany: async ({ where }: { where: { status: string } }) =>
-        where.status === 'PENDING'
-          ? [{ id: CALL_ID, groupId: GROUP_ID, roomId: 'pending-room', eventId: null }]
-          : [{ id: EVENT_ID, groupId: GROUP_ID, roomId: 'active-room', eventId: EVENT_ID }],
+      findMany: async ({ where }: { where: Record<string, unknown> }) => {
+        if (where.status === 'PENDING') {
+          return [{ id: CALL_ID, groupId: GROUP_ID, roomId: 'pending-room', eventId: null }];
+        }
+        activeWhere = where;
+        return [{ id: EVENT_ID, groupId: GROUP_ID, roomId: 'active-room', eventId: EVENT_ID }];
+      },
       updateMany: async () => ({ count: 1 }),
     },
     callParticipant: { updateMany: async () => ({ count: 0 }) },
@@ -352,6 +463,7 @@ test('enforceLifecycleLimits cancels timed-out pending calls and ends over-durat
   ).enforceLifecycleLimits(new Date(), REQUEST_ID);
 
   assert.deepEqual(result, { cancelledPending: 1, endedExpired: 1 });
+  assert.deepEqual(activeWhere?.OR, [{ directRecipientId: { not: null } }, { eventId: { not: null } }]);
   assert.deepEqual(deletedRooms, ['pending-room', 'active-room']);
   assert.deepEqual(
     published.map(p => p.event),

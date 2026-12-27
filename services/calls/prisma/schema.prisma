@@ -24,6 +24,7 @@ model Call {
   groupId String @db.Uuid
   eventId String? @db.Uuid
   createdById String @db.Uuid
+  directRecipientId String? @db.Uuid
   roomId String @unique
   type CallType
   status CallStatus @default(PENDING)
@@ -31,6 +32,7 @@ model Call {
   participants CallParticipant[]
   @@index([groupId, status, createdAt])
   @@index([eventId])
+  @@index([directRecipientId, status])
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }

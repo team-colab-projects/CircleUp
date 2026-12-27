@@ -36,6 +36,7 @@ model MediaAsset {
   id String @id @default(uuid()) @db.Uuid
   groupId String @db.Uuid
   uploaderId String @db.Uuid
+  directPeerId String? @db.Uuid
   albumId String? @db.Uuid
   album Album? @relation(fields: [albumId], references: [id], onDelete: SetNull)
   objectKey String @unique
@@ -57,6 +58,7 @@ model UploadSession {
   id String @id @default(uuid()) @db.Uuid
   groupId String @db.Uuid
   uploaderId String @db.Uuid
+  directPeerId String? @db.Uuid
   objectKey String @unique
   expectedBytes BigInt
   status UploadStatus @default(PENDING)

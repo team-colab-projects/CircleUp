@@ -13,7 +13,10 @@ service GroupsService {
   rpc CancelFriendRequest(CancelFriendRequestRequest) returns (CancelFriendRequestResponse);
   rpc ListSocialOverview(ListSocialOverviewRequest) returns (ListSocialOverviewResponse);
   rpc ListDirectMessages(ListDirectMessagesRequest) returns (ListDirectMessagesResponse);
+  rpc EditDirectMessage(EditDirectMessageRequest) returns (EditDirectMessageResponse);
+  rpc DeleteDirectMessage(DeleteDirectMessageRequest) returns (DeleteDirectMessageResponse);
   rpc SendDirectMessage(SendDirectMessageRequest) returns (SendDirectMessageResponse);
+  rpc GetDirectConversation(GetDirectConversationRequest) returns (GetDirectConversationResponse);
   rpc GetMembership(GetMembershipRequest) returns (GetMembershipResponse);
   rpc CreateGroup(CreateGroupRequest) returns (CreateGroupResponse);
   rpc InviteMember(InviteMemberRequest) returns (InviteMemberResponse);
@@ -211,6 +214,7 @@ message SendMessageRequest {
   string message_id = 2;
   string body = 3;
   string reply_to = 4;
+  optional string photo_id = 5;
 }
 message SendMessageResponse { string message_id = 1; }
 message EditMessageRequest {
@@ -238,6 +242,7 @@ message ChatEntry {
   string reply_to = 8;
   string quote = 9;
   string author_id = 10;
+  optional string photo_id = 11;
 }
 
 message SendFriendRequestRequest {
@@ -294,5 +299,20 @@ message SendDirectMessageRequest {
   string peer_id = 1;
   string message_id = 2;
   string body = 3;
+  optional string photo_id = 4;
+  string reply_to = 5;
 }
+message EditDirectMessageRequest {
+  string peer_id = 1;
+  string message_id = 2;
+  string body = 3;
+}
+message EditDirectMessageResponse {}
+message DeleteDirectMessageRequest {
+  string peer_id = 1;
+  string message_id = 2;
+}
+message DeleteDirectMessageResponse {}
 message SendDirectMessageResponse { string message_id = 1; }
+message GetDirectConversationRequest { string peer_id = 1; }
+message GetDirectConversationResponse { string conversation_id = 1; }

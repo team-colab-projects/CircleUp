@@ -74,7 +74,7 @@ AWS_ACCESS_KEY_ID=circleup_dev
 AWS_SECRET_ACCESS_KEY=circleup_dev_storage
 ```
 
-If you test uploads or calls from a physical phone, set `S3_ENDPOINT=http://<your-lan-ip>:4566` and `LIVEKIT_URL=ws://<your-lan-ip>:7880` so signed upload URLs and LiveKit signaling tokens point to a LAN-reachable host. The Media service supports photos, GIFs, and videos (up to 50 MB).
+For uploads from a physical phone, keep `S3_ENDPOINT=http://localhost:4566` in the Media service and set `MEDIA_GATEWAY_URL=http://<your-lan-ip>:3000`. In the Gateway, set `MEDIA_STORAGE_ORIGIN=http://localhost:4566`. Use the same `MEDIA_BUCKET` in both services if you changed the default bucket. This sends signed uploads and photo downloads through the port the phone already uses for the Gateway. For direct access instead, omit those settings and set `S3_PUBLIC_ENDPOINT` to an address reachable by the client. Set `LIVEKIT_URL=ws://<your-lan-ip>:7880` for calls. The Media service supports photos and videos (up to 50 MB).
 
 If you customize the bucket name, change both the root and Media environment files. The default values are for local development only.
 

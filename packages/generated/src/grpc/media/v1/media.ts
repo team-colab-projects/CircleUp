@@ -29,6 +29,7 @@ export interface CreateUploadRequest {
   sizeBytes: string;
   contentType: string;
   albumId?: string | undefined;
+  peerId?: string | undefined;
 }
 
 export interface CreateUploadResponse {
@@ -44,8 +45,89 @@ export interface CompleteUploadResponse {
   assetId: string;
 }
 
+export interface CreateAlbumRequest {
+  groupId: string;
+  name: string;
+}
+
+export interface CreateAlbumResponse {
+  albumId: string;
+}
+
+export interface ListAlbumsRequest {
+  groupId: string;
+  cursor: string;
+}
+
+export interface Album {
+  albumId: string;
+  name: string;
+  photoCount: number;
+}
+
+export interface ListAlbumsResponse {
+  albums: Album[];
+  cursor: string;
+}
+
+export interface SetCoverRequest {
+  albumId: string;
+  assetId: string;
+}
+
+export interface SetCoverResponse {
+  albumId: string;
+}
+
+export interface DeletePhotoRequest {
+  assetId: string;
+}
+
+export interface DeletePhotoResponse {
+  assetId: string;
+}
+
+export interface ListPhotosRequest {
+  groupId: string;
+  albumId?: string | undefined;
+  cursor: string;
+}
+
+export interface Photo {
+  assetId: string;
+  url: string;
+  thumbnail: string;
+  albumId: string;
+  isCover: boolean;
+  contentType: string;
+  canDelete: boolean;
+}
+
+export interface ListPhotosResponse {
+  photos: Photo[];
+  cursor: string;
+}
+
+export interface GetDirectPhotoRequest {
+  peerId: string;
+  assetId: string;
+}
+
+export interface GetDirectPhotoResponse {
+  photo?: Photo | undefined;
+}
+
+export interface GetGroupPhotoRequest {
+  groupId: string;
+  assetId: string;
+}
+
+export interface GetGroupPhotoResponse {
+  photo?: Photo | undefined;
+}
+
 function createBaseCreateUploadRequest(): CreateUploadRequest {
-  return { groupId: "", filename: "", sizeBytes: "0", contentType: "", albumId: undefined };
+  return { groupId: "", filename: "", sizeBytes: "0", contentType: "", albumId: undefined, peerId: undefined };
 }
 
 export const CreateUploadRequest: MessageFns<CreateUploadRequest> = {
@@ -64,6 +146,9 @@ export const CreateUploadRequest: MessageFns<CreateUploadRequest> = {
     }
     if (message.albumId !== undefined) {
       writer.uint32(42).string(message.albumId);
+    }
+    if (message.peerId !== undefined) {
+      writer.uint32(50).string(message.peerId);
     }
     return writer;
   },
@@ -121,6 +206,14 @@ export const CreateUploadRequest: MessageFns<CreateUploadRequest> = {
             message.albumId = reader.string();
             continue;
           }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.peerId = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -156,6 +249,11 @@ export const CreateUploadRequest: MessageFns<CreateUploadRequest> = {
         : isSet(object.album_id)
         ? globalThis.String(object.album_id)
         : undefined,
+      peerId: isSet(object.peerId)
+        ? globalThis.String(object.peerId)
+        : isSet(object.peer_id)
+        ? globalThis.String(object.peer_id)
+        : undefined,
     };
   },
 
@@ -176,6 +274,9 @@ export const CreateUploadRequest: MessageFns<CreateUploadRequest> = {
     if (message.albumId !== undefined) {
       obj.albumId = message.albumId;
     }
+    if (message.peerId !== undefined) {
+      obj.peerId = message.peerId;
+    }
     return obj;
   },
 
@@ -189,6 +290,7 @@ export const CreateUploadRequest: MessageFns<CreateUploadRequest> = {
     message.sizeBytes = object.sizeBytes ?? "0";
     message.contentType = object.contentType ?? "";
     message.albumId = object.albumId ?? undefined;
+    message.peerId = object.peerId ?? undefined;
     return message;
   },
 };
@@ -432,8 +534,1509 @@ export const CompleteUploadResponse: MessageFns<CompleteUploadResponse> = {
   },
 };
 
+function createBaseCreateAlbumRequest(): CreateAlbumRequest {
+  return { groupId: "", name: "" };
+}
+
+export const CreateAlbumRequest: MessageFns<CreateAlbumRequest> = {
+  encode(message: CreateAlbumRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    if (message.name !== "") {
+      writer.uint32(18).string(message.name);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CreateAlbumRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCreateAlbumRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.name = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): CreateAlbumRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      name: isSet(object.name) ? globalThis.String(object.name) : "",
+    };
+  },
+
+  toJSON(message: CreateAlbumRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.name !== "") {
+      obj.name = message.name;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<CreateAlbumRequest>, I>>(base?: I): CreateAlbumRequest {
+    return CreateAlbumRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<CreateAlbumRequest>, I>>(object: I): CreateAlbumRequest {
+    const message = createBaseCreateAlbumRequest();
+    message.groupId = object.groupId ?? "";
+    message.name = object.name ?? "";
+    return message;
+  },
+};
+
+function createBaseCreateAlbumResponse(): CreateAlbumResponse {
+  return { albumId: "" };
+}
+
+export const CreateAlbumResponse: MessageFns<CreateAlbumResponse> = {
+  encode(message: CreateAlbumResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.albumId !== "") {
+      writer.uint32(10).string(message.albumId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): CreateAlbumResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseCreateAlbumResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.albumId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): CreateAlbumResponse {
+    return {
+      albumId: isSet(object.albumId)
+        ? globalThis.String(object.albumId)
+        : isSet(object.album_id)
+        ? globalThis.String(object.album_id)
+        : "",
+    };
+  },
+
+  toJSON(message: CreateAlbumResponse): unknown {
+    const obj: any = {};
+    if (message.albumId !== "") {
+      obj.albumId = message.albumId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<CreateAlbumResponse>, I>>(base?: I): CreateAlbumResponse {
+    return CreateAlbumResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<CreateAlbumResponse>, I>>(object: I): CreateAlbumResponse {
+    const message = createBaseCreateAlbumResponse();
+    message.albumId = object.albumId ?? "";
+    return message;
+  },
+};
+
+function createBaseListAlbumsRequest(): ListAlbumsRequest {
+  return { groupId: "", cursor: "" };
+}
+
+export const ListAlbumsRequest: MessageFns<ListAlbumsRequest> = {
+  encode(message: ListAlbumsRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    if (message.cursor !== "") {
+      writer.uint32(18).string(message.cursor);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListAlbumsRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListAlbumsRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.cursor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ListAlbumsRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      cursor: isSet(object.cursor) ? globalThis.String(object.cursor) : "",
+    };
+  },
+
+  toJSON(message: ListAlbumsRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.cursor !== "") {
+      obj.cursor = message.cursor;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListAlbumsRequest>, I>>(base?: I): ListAlbumsRequest {
+    return ListAlbumsRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListAlbumsRequest>, I>>(object: I): ListAlbumsRequest {
+    const message = createBaseListAlbumsRequest();
+    message.groupId = object.groupId ?? "";
+    message.cursor = object.cursor ?? "";
+    return message;
+  },
+};
+
+function createBaseAlbum(): Album {
+  return { albumId: "", name: "", photoCount: 0 };
+}
+
+export const Album: MessageFns<Album> = {
+  encode(message: Album, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.albumId !== "") {
+      writer.uint32(10).string(message.albumId);
+    }
+    if (message.name !== "") {
+      writer.uint32(18).string(message.name);
+    }
+    if (message.photoCount !== 0) {
+      writer.uint32(24).uint32(message.photoCount);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): Album {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseAlbum();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.albumId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.name = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.photoCount = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): Album {
+    return {
+      albumId: isSet(object.albumId)
+        ? globalThis.String(object.albumId)
+        : isSet(object.album_id)
+        ? globalThis.String(object.album_id)
+        : "",
+      name: isSet(object.name) ? globalThis.String(object.name) : "",
+      photoCount: isSet(object.photoCount)
+        ? globalThis.Number(object.photoCount)
+        : isSet(object.photo_count)
+        ? globalThis.Number(object.photo_count)
+        : 0,
+    };
+  },
+
+  toJSON(message: Album): unknown {
+    const obj: any = {};
+    if (message.albumId !== "") {
+      obj.albumId = message.albumId;
+    }
+    if (message.name !== "") {
+      obj.name = message.name;
+    }
+    if (message.photoCount !== 0) {
+      obj.photoCount = Math.round(message.photoCount);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<Album>, I>>(base?: I): Album {
+    return Album.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<Album>, I>>(object: I): Album {
+    const message = createBaseAlbum();
+    message.albumId = object.albumId ?? "";
+    message.name = object.name ?? "";
+    message.photoCount = object.photoCount ?? 0;
+    return message;
+  },
+};
+
+function createBaseListAlbumsResponse(): ListAlbumsResponse {
+  return { albums: [], cursor: "" };
+}
+
+export const ListAlbumsResponse: MessageFns<ListAlbumsResponse> = {
+  encode(message: ListAlbumsResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.albums) {
+      Album.encode(v!, writer.uint32(10).fork()).join();
+    }
+    if (message.cursor !== "") {
+      writer.uint32(18).string(message.cursor);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListAlbumsResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListAlbumsResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.albums.push(Album.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.cursor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ListAlbumsResponse {
+    return {
+      albums: globalThis.Array.isArray(object?.albums) ? object.albums.map((e: any) => Album.fromJSON(e)) : [],
+      cursor: isSet(object.cursor) ? globalThis.String(object.cursor) : "",
+    };
+  },
+
+  toJSON(message: ListAlbumsResponse): unknown {
+    const obj: any = {};
+    if (message.albums?.length) {
+      obj.albums = message.albums.map((e) => Album.toJSON(e));
+    }
+    if (message.cursor !== "") {
+      obj.cursor = message.cursor;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListAlbumsResponse>, I>>(base?: I): ListAlbumsResponse {
+    return ListAlbumsResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListAlbumsResponse>, I>>(object: I): ListAlbumsResponse {
+    const message = createBaseListAlbumsResponse();
+    message.albums = object.albums?.map((e) => Album.fromPartial(e)) || [];
+    message.cursor = object.cursor ?? "";
+    return message;
+  },
+};
+
+function createBaseSetCoverRequest(): SetCoverRequest {
+  return { albumId: "", assetId: "" };
+}
+
+export const SetCoverRequest: MessageFns<SetCoverRequest> = {
+  encode(message: SetCoverRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.albumId !== "") {
+      writer.uint32(10).string(message.albumId);
+    }
+    if (message.assetId !== "") {
+      writer.uint32(18).string(message.assetId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): SetCoverRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseSetCoverRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.albumId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.assetId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): SetCoverRequest {
+    return {
+      albumId: isSet(object.albumId)
+        ? globalThis.String(object.albumId)
+        : isSet(object.album_id)
+        ? globalThis.String(object.album_id)
+        : "",
+      assetId: isSet(object.assetId)
+        ? globalThis.String(object.assetId)
+        : isSet(object.asset_id)
+        ? globalThis.String(object.asset_id)
+        : "",
+    };
+  },
+
+  toJSON(message: SetCoverRequest): unknown {
+    const obj: any = {};
+    if (message.albumId !== "") {
+      obj.albumId = message.albumId;
+    }
+    if (message.assetId !== "") {
+      obj.assetId = message.assetId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<SetCoverRequest>, I>>(base?: I): SetCoverRequest {
+    return SetCoverRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<SetCoverRequest>, I>>(object: I): SetCoverRequest {
+    const message = createBaseSetCoverRequest();
+    message.albumId = object.albumId ?? "";
+    message.assetId = object.assetId ?? "";
+    return message;
+  },
+};
+
+function createBaseSetCoverResponse(): SetCoverResponse {
+  return { albumId: "" };
+}
+
+export const SetCoverResponse: MessageFns<SetCoverResponse> = {
+  encode(message: SetCoverResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.albumId !== "") {
+      writer.uint32(10).string(message.albumId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): SetCoverResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseSetCoverResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.albumId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): SetCoverResponse {
+    return {
+      albumId: isSet(object.albumId)
+        ? globalThis.String(object.albumId)
+        : isSet(object.album_id)
+        ? globalThis.String(object.album_id)
+        : "",
+    };
+  },
+
+  toJSON(message: SetCoverResponse): unknown {
+    const obj: any = {};
+    if (message.albumId !== "") {
+      obj.albumId = message.albumId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<SetCoverResponse>, I>>(base?: I): SetCoverResponse {
+    return SetCoverResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<SetCoverResponse>, I>>(object: I): SetCoverResponse {
+    const message = createBaseSetCoverResponse();
+    message.albumId = object.albumId ?? "";
+    return message;
+  },
+};
+
+function createBaseDeletePhotoRequest(): DeletePhotoRequest {
+  return { assetId: "" };
+}
+
+export const DeletePhotoRequest: MessageFns<DeletePhotoRequest> = {
+  encode(message: DeletePhotoRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.assetId !== "") {
+      writer.uint32(10).string(message.assetId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DeletePhotoRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseDeletePhotoRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.assetId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): DeletePhotoRequest {
+    return {
+      assetId: isSet(object.assetId)
+        ? globalThis.String(object.assetId)
+        : isSet(object.asset_id)
+        ? globalThis.String(object.asset_id)
+        : "",
+    };
+  },
+
+  toJSON(message: DeletePhotoRequest): unknown {
+    const obj: any = {};
+    if (message.assetId !== "") {
+      obj.assetId = message.assetId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<DeletePhotoRequest>, I>>(base?: I): DeletePhotoRequest {
+    return DeletePhotoRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<DeletePhotoRequest>, I>>(object: I): DeletePhotoRequest {
+    const message = createBaseDeletePhotoRequest();
+    message.assetId = object.assetId ?? "";
+    return message;
+  },
+};
+
+function createBaseDeletePhotoResponse(): DeletePhotoResponse {
+  return { assetId: "" };
+}
+
+export const DeletePhotoResponse: MessageFns<DeletePhotoResponse> = {
+  encode(message: DeletePhotoResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.assetId !== "") {
+      writer.uint32(10).string(message.assetId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DeletePhotoResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseDeletePhotoResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.assetId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): DeletePhotoResponse {
+    return {
+      assetId: isSet(object.assetId)
+        ? globalThis.String(object.assetId)
+        : isSet(object.asset_id)
+        ? globalThis.String(object.asset_id)
+        : "",
+    };
+  },
+
+  toJSON(message: DeletePhotoResponse): unknown {
+    const obj: any = {};
+    if (message.assetId !== "") {
+      obj.assetId = message.assetId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<DeletePhotoResponse>, I>>(base?: I): DeletePhotoResponse {
+    return DeletePhotoResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<DeletePhotoResponse>, I>>(object: I): DeletePhotoResponse {
+    const message = createBaseDeletePhotoResponse();
+    message.assetId = object.assetId ?? "";
+    return message;
+  },
+};
+
+function createBaseListPhotosRequest(): ListPhotosRequest {
+  return { groupId: "", albumId: undefined, cursor: "" };
+}
+
+export const ListPhotosRequest: MessageFns<ListPhotosRequest> = {
+  encode(message: ListPhotosRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    if (message.albumId !== undefined) {
+      writer.uint32(18).string(message.albumId);
+    }
+    if (message.cursor !== "") {
+      writer.uint32(26).string(message.cursor);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListPhotosRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListPhotosRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.albumId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.cursor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ListPhotosRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      albumId: isSet(object.albumId)
+        ? globalThis.String(object.albumId)
+        : isSet(object.album_id)
+        ? globalThis.String(object.album_id)
+        : undefined,
+      cursor: isSet(object.cursor) ? globalThis.String(object.cursor) : "",
+    };
+  },
+
+  toJSON(message: ListPhotosRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.albumId !== undefined) {
+      obj.albumId = message.albumId;
+    }
+    if (message.cursor !== "") {
+      obj.cursor = message.cursor;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListPhotosRequest>, I>>(base?: I): ListPhotosRequest {
+    return ListPhotosRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListPhotosRequest>, I>>(object: I): ListPhotosRequest {
+    const message = createBaseListPhotosRequest();
+    message.groupId = object.groupId ?? "";
+    message.albumId = object.albumId ?? undefined;
+    message.cursor = object.cursor ?? "";
+    return message;
+  },
+};
+
+function createBasePhoto(): Photo {
+  return { assetId: "", url: "", thumbnail: "", albumId: "", isCover: false, contentType: "", canDelete: false };
+}
+
+export const Photo: MessageFns<Photo> = {
+  encode(message: Photo, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.assetId !== "") {
+      writer.uint32(10).string(message.assetId);
+    }
+    if (message.url !== "") {
+      writer.uint32(18).string(message.url);
+    }
+    if (message.thumbnail !== "") {
+      writer.uint32(26).string(message.thumbnail);
+    }
+    if (message.albumId !== "") {
+      writer.uint32(34).string(message.albumId);
+    }
+    if (message.isCover !== false) {
+      writer.uint32(40).bool(message.isCover);
+    }
+    if (message.contentType !== "") {
+      writer.uint32(50).string(message.contentType);
+    }
+    if (message.canDelete !== false) {
+      writer.uint32(56).bool(message.canDelete);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): Photo {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBasePhoto();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.assetId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.url = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.thumbnail = reader.string();
+            continue;
+          }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.albumId = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 40) {
+              break;
+            }
+
+            message.isCover = reader.bool();
+            continue;
+          }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.contentType = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 56) {
+              break;
+            }
+
+            message.canDelete = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): Photo {
+    return {
+      assetId: isSet(object.assetId)
+        ? globalThis.String(object.assetId)
+        : isSet(object.asset_id)
+        ? globalThis.String(object.asset_id)
+        : "",
+      url: isSet(object.url) ? globalThis.String(object.url) : "",
+      thumbnail: isSet(object.thumbnail) ? globalThis.String(object.thumbnail) : "",
+      albumId: isSet(object.albumId)
+        ? globalThis.String(object.albumId)
+        : isSet(object.album_id)
+        ? globalThis.String(object.album_id)
+        : "",
+      isCover: isSet(object.isCover)
+        ? globalThis.Boolean(object.isCover)
+        : isSet(object.is_cover)
+        ? globalThis.Boolean(object.is_cover)
+        : false,
+      contentType: isSet(object.contentType)
+        ? globalThis.String(object.contentType)
+        : isSet(object.content_type)
+        ? globalThis.String(object.content_type)
+        : "",
+      canDelete: isSet(object.canDelete)
+        ? globalThis.Boolean(object.canDelete)
+        : isSet(object.can_delete)
+        ? globalThis.Boolean(object.can_delete)
+        : false,
+    };
+  },
+
+  toJSON(message: Photo): unknown {
+    const obj: any = {};
+    if (message.assetId !== "") {
+      obj.assetId = message.assetId;
+    }
+    if (message.url !== "") {
+      obj.url = message.url;
+    }
+    if (message.thumbnail !== "") {
+      obj.thumbnail = message.thumbnail;
+    }
+    if (message.albumId !== "") {
+      obj.albumId = message.albumId;
+    }
+    if (message.isCover !== false) {
+      obj.isCover = message.isCover;
+    }
+    if (message.contentType !== "") {
+      obj.contentType = message.contentType;
+    }
+    if (message.canDelete !== false) {
+      obj.canDelete = message.canDelete;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<Photo>, I>>(base?: I): Photo {
+    return Photo.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<Photo>, I>>(object: I): Photo {
+    const message = createBasePhoto();
+    message.assetId = object.assetId ?? "";
+    message.url = object.url ?? "";
+    message.thumbnail = object.thumbnail ?? "";
+    message.albumId = object.albumId ?? "";
+    message.isCover = object.isCover ?? false;
+    message.contentType = object.contentType ?? "";
+    message.canDelete = object.canDelete ?? false;
+    return message;
+  },
+};
+
+function createBaseListPhotosResponse(): ListPhotosResponse {
+  return { photos: [], cursor: "" };
+}
+
+export const ListPhotosResponse: MessageFns<ListPhotosResponse> = {
+  encode(message: ListPhotosResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.photos) {
+      Photo.encode(v!, writer.uint32(10).fork()).join();
+    }
+    if (message.cursor !== "") {
+      writer.uint32(18).string(message.cursor);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): ListPhotosResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseListPhotosResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.photos.push(Photo.decode(reader, reader.uint32()));
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.cursor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): ListPhotosResponse {
+    return {
+      photos: globalThis.Array.isArray(object?.photos) ? object.photos.map((e: any) => Photo.fromJSON(e)) : [],
+      cursor: isSet(object.cursor) ? globalThis.String(object.cursor) : "",
+    };
+  },
+
+  toJSON(message: ListPhotosResponse): unknown {
+    const obj: any = {};
+    if (message.photos?.length) {
+      obj.photos = message.photos.map((e) => Photo.toJSON(e));
+    }
+    if (message.cursor !== "") {
+      obj.cursor = message.cursor;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<ListPhotosResponse>, I>>(base?: I): ListPhotosResponse {
+    return ListPhotosResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<ListPhotosResponse>, I>>(object: I): ListPhotosResponse {
+    const message = createBaseListPhotosResponse();
+    message.photos = object.photos?.map((e) => Photo.fromPartial(e)) || [];
+    message.cursor = object.cursor ?? "";
+    return message;
+  },
+};
+
+function createBaseGetDirectPhotoRequest(): GetDirectPhotoRequest {
+  return { peerId: "", assetId: "" };
+}
+
+export const GetDirectPhotoRequest: MessageFns<GetDirectPhotoRequest> = {
+  encode(message: GetDirectPhotoRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.peerId !== "") {
+      writer.uint32(10).string(message.peerId);
+    }
+    if (message.assetId !== "") {
+      writer.uint32(18).string(message.assetId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetDirectPhotoRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetDirectPhotoRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.peerId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.assetId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetDirectPhotoRequest {
+    return {
+      peerId: isSet(object.peerId)
+        ? globalThis.String(object.peerId)
+        : isSet(object.peer_id)
+        ? globalThis.String(object.peer_id)
+        : "",
+      assetId: isSet(object.assetId)
+        ? globalThis.String(object.assetId)
+        : isSet(object.asset_id)
+        ? globalThis.String(object.asset_id)
+        : "",
+    };
+  },
+
+  toJSON(message: GetDirectPhotoRequest): unknown {
+    const obj: any = {};
+    if (message.peerId !== "") {
+      obj.peerId = message.peerId;
+    }
+    if (message.assetId !== "") {
+      obj.assetId = message.assetId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetDirectPhotoRequest>, I>>(base?: I): GetDirectPhotoRequest {
+    return GetDirectPhotoRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetDirectPhotoRequest>, I>>(object: I): GetDirectPhotoRequest {
+    const message = createBaseGetDirectPhotoRequest();
+    message.peerId = object.peerId ?? "";
+    message.assetId = object.assetId ?? "";
+    return message;
+  },
+};
+
+function createBaseGetDirectPhotoResponse(): GetDirectPhotoResponse {
+  return { photo: undefined };
+}
+
+export const GetDirectPhotoResponse: MessageFns<GetDirectPhotoResponse> = {
+  encode(message: GetDirectPhotoResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.photo !== undefined) {
+      Photo.encode(message.photo, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetDirectPhotoResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetDirectPhotoResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.photo = Photo.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetDirectPhotoResponse {
+    return { photo: isSet(object.photo) ? Photo.fromJSON(object.photo) : undefined };
+  },
+
+  toJSON(message: GetDirectPhotoResponse): unknown {
+    const obj: any = {};
+    if (message.photo !== undefined) {
+      obj.photo = Photo.toJSON(message.photo);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetDirectPhotoResponse>, I>>(base?: I): GetDirectPhotoResponse {
+    return GetDirectPhotoResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetDirectPhotoResponse>, I>>(object: I): GetDirectPhotoResponse {
+    const message = createBaseGetDirectPhotoResponse();
+    message.photo = (object.photo !== undefined && object.photo !== null) ? Photo.fromPartial(object.photo) : undefined;
+    return message;
+  },
+};
+
+function createBaseGetGroupPhotoRequest(): GetGroupPhotoRequest {
+  return { groupId: "", assetId: "" };
+}
+
+export const GetGroupPhotoRequest: MessageFns<GetGroupPhotoRequest> = {
+  encode(message: GetGroupPhotoRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    if (message.assetId !== "") {
+      writer.uint32(18).string(message.assetId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetGroupPhotoRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetGroupPhotoRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.assetId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetGroupPhotoRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      assetId: isSet(object.assetId)
+        ? globalThis.String(object.assetId)
+        : isSet(object.asset_id)
+        ? globalThis.String(object.asset_id)
+        : "",
+    };
+  },
+
+  toJSON(message: GetGroupPhotoRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.assetId !== "") {
+      obj.assetId = message.assetId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetGroupPhotoRequest>, I>>(base?: I): GetGroupPhotoRequest {
+    return GetGroupPhotoRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetGroupPhotoRequest>, I>>(object: I): GetGroupPhotoRequest {
+    const message = createBaseGetGroupPhotoRequest();
+    message.groupId = object.groupId ?? "";
+    message.assetId = object.assetId ?? "";
+    return message;
+  },
+};
+
+function createBaseGetGroupPhotoResponse(): GetGroupPhotoResponse {
+  return { photo: undefined };
+}
+
+export const GetGroupPhotoResponse: MessageFns<GetGroupPhotoResponse> = {
+  encode(message: GetGroupPhotoResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.photo !== undefined) {
+      Photo.encode(message.photo, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetGroupPhotoResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetGroupPhotoResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.photo = Photo.decode(reader, reader.uint32());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetGroupPhotoResponse {
+    return { photo: isSet(object.photo) ? Photo.fromJSON(object.photo) : undefined };
+  },
+
+  toJSON(message: GetGroupPhotoResponse): unknown {
+    const obj: any = {};
+    if (message.photo !== undefined) {
+      obj.photo = Photo.toJSON(message.photo);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetGroupPhotoResponse>, I>>(base?: I): GetGroupPhotoResponse {
+    return GetGroupPhotoResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetGroupPhotoResponse>, I>>(object: I): GetGroupPhotoResponse {
+    const message = createBaseGetGroupPhotoResponse();
+    message.photo = (object.photo !== undefined && object.photo !== null) ? Photo.fromPartial(object.photo) : undefined;
+    return message;
+  },
+};
+
 export type MediaServiceService = typeof MediaServiceService;
 export const MediaServiceService = {
+  createAlbum: {
+    path: "/media.v1.MediaService/CreateAlbum" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: CreateAlbumRequest): Buffer => Buffer.from(CreateAlbumRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): CreateAlbumRequest => CreateAlbumRequest.decode(value),
+    responseSerialize: (value: CreateAlbumResponse): Buffer => Buffer.from(CreateAlbumResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): CreateAlbumResponse => CreateAlbumResponse.decode(value),
+  },
+  listAlbums: {
+    path: "/media.v1.MediaService/ListAlbums" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ListAlbumsRequest): Buffer => Buffer.from(ListAlbumsRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListAlbumsRequest => ListAlbumsRequest.decode(value),
+    responseSerialize: (value: ListAlbumsResponse): Buffer => Buffer.from(ListAlbumsResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListAlbumsResponse => ListAlbumsResponse.decode(value),
+  },
+  setCover: {
+    path: "/media.v1.MediaService/SetCover" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: SetCoverRequest): Buffer => Buffer.from(SetCoverRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): SetCoverRequest => SetCoverRequest.decode(value),
+    responseSerialize: (value: SetCoverResponse): Buffer => Buffer.from(SetCoverResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): SetCoverResponse => SetCoverResponse.decode(value),
+  },
+  deletePhoto: {
+    path: "/media.v1.MediaService/DeletePhoto" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: DeletePhotoRequest): Buffer => Buffer.from(DeletePhotoRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): DeletePhotoRequest => DeletePhotoRequest.decode(value),
+    responseSerialize: (value: DeletePhotoResponse): Buffer => Buffer.from(DeletePhotoResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): DeletePhotoResponse => DeletePhotoResponse.decode(value),
+  },
+  listPhotos: {
+    path: "/media.v1.MediaService/ListPhotos" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: ListPhotosRequest): Buffer => Buffer.from(ListPhotosRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): ListPhotosRequest => ListPhotosRequest.decode(value),
+    responseSerialize: (value: ListPhotosResponse): Buffer => Buffer.from(ListPhotosResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): ListPhotosResponse => ListPhotosResponse.decode(value),
+  },
   createUpload: {
     path: "/media.v1.MediaService/CreateUpload" as const,
     requestStream: false as const,
@@ -455,14 +2058,117 @@ export const MediaServiceService = {
       Buffer.from(CompleteUploadResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): CompleteUploadResponse => CompleteUploadResponse.decode(value),
   },
+  getDirectPhoto: {
+    path: "/media.v1.MediaService/GetDirectPhoto" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetDirectPhotoRequest): Buffer =>
+      Buffer.from(GetDirectPhotoRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetDirectPhotoRequest => GetDirectPhotoRequest.decode(value),
+    responseSerialize: (value: GetDirectPhotoResponse): Buffer =>
+      Buffer.from(GetDirectPhotoResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetDirectPhotoResponse => GetDirectPhotoResponse.decode(value),
+  },
+  getGroupPhoto: {
+    path: "/media.v1.MediaService/GetGroupPhoto" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetGroupPhotoRequest): Buffer => Buffer.from(GetGroupPhotoRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetGroupPhotoRequest => GetGroupPhotoRequest.decode(value),
+    responseSerialize: (value: GetGroupPhotoResponse): Buffer =>
+      Buffer.from(GetGroupPhotoResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetGroupPhotoResponse => GetGroupPhotoResponse.decode(value),
+  },
 } as const;
 
 export interface MediaServiceServer extends UntypedServiceImplementation {
+  createAlbum: handleUnaryCall<CreateAlbumRequest, CreateAlbumResponse>;
+  listAlbums: handleUnaryCall<ListAlbumsRequest, ListAlbumsResponse>;
+  setCover: handleUnaryCall<SetCoverRequest, SetCoverResponse>;
+  deletePhoto: handleUnaryCall<DeletePhotoRequest, DeletePhotoResponse>;
+  listPhotos: handleUnaryCall<ListPhotosRequest, ListPhotosResponse>;
   createUpload: handleUnaryCall<CreateUploadRequest, CreateUploadResponse>;
   completeUpload: handleUnaryCall<CompleteUploadRequest, CompleteUploadResponse>;
+  getDirectPhoto: handleUnaryCall<GetDirectPhotoRequest, GetDirectPhotoResponse>;
+  getGroupPhoto: handleUnaryCall<GetGroupPhotoRequest, GetGroupPhotoResponse>;
 }
 
 export interface MediaServiceClient extends Client {
+  createAlbum(
+    request: CreateAlbumRequest,
+    callback: (error: ServiceError | null, response: CreateAlbumResponse) => void,
+  ): ClientUnaryCall;
+  createAlbum(
+    request: CreateAlbumRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: CreateAlbumResponse) => void,
+  ): ClientUnaryCall;
+  createAlbum(
+    request: CreateAlbumRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: CreateAlbumResponse) => void,
+  ): ClientUnaryCall;
+  listAlbums(
+    request: ListAlbumsRequest,
+    callback: (error: ServiceError | null, response: ListAlbumsResponse) => void,
+  ): ClientUnaryCall;
+  listAlbums(
+    request: ListAlbumsRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ListAlbumsResponse) => void,
+  ): ClientUnaryCall;
+  listAlbums(
+    request: ListAlbumsRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ListAlbumsResponse) => void,
+  ): ClientUnaryCall;
+  setCover(
+    request: SetCoverRequest,
+    callback: (error: ServiceError | null, response: SetCoverResponse) => void,
+  ): ClientUnaryCall;
+  setCover(
+    request: SetCoverRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: SetCoverResponse) => void,
+  ): ClientUnaryCall;
+  setCover(
+    request: SetCoverRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: SetCoverResponse) => void,
+  ): ClientUnaryCall;
+  deletePhoto(
+    request: DeletePhotoRequest,
+    callback: (error: ServiceError | null, response: DeletePhotoResponse) => void,
+  ): ClientUnaryCall;
+  deletePhoto(
+    request: DeletePhotoRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: DeletePhotoResponse) => void,
+  ): ClientUnaryCall;
+  deletePhoto(
+    request: DeletePhotoRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: DeletePhotoResponse) => void,
+  ): ClientUnaryCall;
+  listPhotos(
+    request: ListPhotosRequest,
+    callback: (error: ServiceError | null, response: ListPhotosResponse) => void,
+  ): ClientUnaryCall;
+  listPhotos(
+    request: ListPhotosRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: ListPhotosResponse) => void,
+  ): ClientUnaryCall;
+  listPhotos(
+    request: ListPhotosRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: ListPhotosResponse) => void,
+  ): ClientUnaryCall;
   createUpload(
     request: CreateUploadRequest,
     callback: (error: ServiceError | null, response: CreateUploadResponse) => void,
@@ -492,6 +2198,36 @@ export interface MediaServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: CompleteUploadResponse) => void,
+  ): ClientUnaryCall;
+  getDirectPhoto(
+    request: GetDirectPhotoRequest,
+    callback: (error: ServiceError | null, response: GetDirectPhotoResponse) => void,
+  ): ClientUnaryCall;
+  getDirectPhoto(
+    request: GetDirectPhotoRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: GetDirectPhotoResponse) => void,
+  ): ClientUnaryCall;
+  getDirectPhoto(
+    request: GetDirectPhotoRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: GetDirectPhotoResponse) => void,
+  ): ClientUnaryCall;
+  getGroupPhoto(
+    request: GetGroupPhotoRequest,
+    callback: (error: ServiceError | null, response: GetGroupPhotoResponse) => void,
+  ): ClientUnaryCall;
+  getGroupPhoto(
+    request: GetGroupPhotoRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: GetGroupPhotoResponse) => void,
+  ): ClientUnaryCall;
+  getGroupPhoto(
+    request: GetGroupPhotoRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: GetGroupPhotoResponse) => void,
   ): ClientUnaryCall;
 }
 

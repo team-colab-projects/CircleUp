@@ -2,6 +2,26 @@
 import { Code, ConnectError, createClient, type Transport } from '@connectrpc/connect';
 import { GroupsService, type ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 
+export function retainUnchangedMessages(previous: ChatEntry[], incoming: ChatEntry[]): ChatEntry[] {
+  if (previous.length !== incoming.length) return incoming;
+  const unchanged = previous.every((message, index) => {
+    const next = incoming[index];
+    return next &&
+      message.messageId === next.messageId &&
+      message.authorId === next.authorId &&
+      message.author === next.author &&
+      message.createdAt === next.createdAt &&
+      message.body === next.body &&
+      message.edited === next.edited &&
+      message.mine === next.mine &&
+      message.canDelete === next.canDelete &&
+      message.replyTo === next.replyTo &&
+      message.quote === next.quote &&
+      message.photoId === next.photoId;
+  });
+  return unchanged ? previous : incoming;
+}
+
 export function useChat(transport: Transport, groupId: string, uuid: () => string, token?: string) {
   const client = useMemo(() => createClient(GroupsService, transport), [transport]);
   const options = useMemo(() => ({
@@ -35,12 +55,12 @@ export function useChat(transport: Transport, groupId: string, uuid: () => strin
           const page = await client.listMessages({ groupId, before }, { ...options, signal: controller.signal });
           rows = [...page.messages, ...rows];
           hasMore = page.more;
-          if (!hasMore) break;
+          if (!hasMore || !page.messages[0]) break;
           before = page.messages[0].messageId;
         }
         if (controller.signal.aborted) return;
         setDenied(false);
-        setMessages(rows);
+        setMessages(previous => retainUnchangedMessages(previous, rows));
         setMore(hasMore);
         setProblem('');
       } catch (e) {

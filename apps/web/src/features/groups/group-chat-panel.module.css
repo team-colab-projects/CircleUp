@@ -92,7 +92,7 @@
   gap: 6px;
   flex-wrap: wrap;
 }
-.message time, .message small, .actions { color: var(--muted); font-size: 12px; }
+.message time, .message small { color: var(--muted); font-size: 12px; }
 .message p { margin: 4px 0; white-space: pre-wrap; }
 .message blockquote {
   margin: 6px 0;

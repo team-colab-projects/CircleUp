@@ -1,9 +1,9 @@
 'use client';
+import { randomUuid } from '../../lib/random-uuid';
 import { Circles, type ActivitySection, type Kit } from '@circleup/circles';
 import { transport } from '../auth/grpc';
 import { albumUrl } from './album-url';
 import s from './activity.module.css';
-const uuid = () => crypto.randomUUID();
 const icons: Record<string, string> = {
   Expenses: 'M3 7h16v14H3z M3 7V5l13-3v5 M21 12h-6v4h6z',
   Events: 'M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18 M8 15h2 M14 15h2',
@@ -181,7 +181,7 @@ export function GroupActivity({ groupId, section, onSectionChange, onEventCall }
 }) {
   return (
     <div className={s.frame}>
-      <Circles key={groupId} ui={ui} transport={transport} uuid={uuid} groupId={groupId} section={section} onSectionChange={onSectionChange} onEventCall={onEventCall} />
+      <Circles key={groupId} ui={ui} transport={transport} uuid={randomUuid} groupId={groupId} section={section} onSectionChange={onSectionChange} onEventCall={onEventCall} />
     </div>
   );
 }

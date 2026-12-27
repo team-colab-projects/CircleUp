@@ -1,8 +1,9 @@
+import { MessageActionSheet } from './message-action-sheet';
 import Feather from '@expo/vector-icons/Feather';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
+  Keyboard,
   FlatList,
   Image,
   Pressable,
@@ -13,7 +14,7 @@ import {
 } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { ConnectError } from '@connectrpc/connect';
-import { groupInviteToken, previewMessageBody } from '@circleup/circles';
+import { groupInviteToken, previewMessageBody, retainUnchangedMessages } from '@circleup/circles';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 import { groupsClient, mediaClient } from '../auth/grpc';
 import { pickMedia } from '../groups/pick-media';
@@ -97,6 +98,8 @@ export function DirectChat({
   const [sendingPhoto, setSendingPhoto] = useState(false);
   const sending = useRef(false);
   const [inputHeight, setInputHeight] = useState(40);
+  const input = useRef<TextInput>(null);
+  const [menuMessage, setMenuMessage] = useState<ChatEntry>();
   const list = useRef<FlatList<DmRow>>(null);
   const retryRef = useRef<{ id: string; body: string; photoId?: string; replyTo?: string } | undefined>(undefined);
 
@@ -118,7 +121,7 @@ export function DirectChat({
           before = res.messages[0].messageId;
         }
         if (signal?.aborted) return;
-        setMessages(all);
+        setMessages(previous => retainUnchangedMessages(previous, all));
         setMore(hasMore);
         setLoadError('');
       } catch (reason) {
@@ -169,6 +172,11 @@ export function DirectChat({
     }
   }
 
+  function openActions(message: ChatEntry) {
+    Keyboard.dismiss();
+    setMenuMessage(message);
+  }
+
   function beginAction(kind: 'reply' | 'edit', message: ChatEntry) {
     if (busy) return;
     setTarget({ kind, message });
@@ -179,6 +187,7 @@ export function DirectChat({
     } else if (target?.kind === 'edit') {
       setDraft('');
     }
+    input.current?.focus();
   }
 
   function cancelAction() {
@@ -325,7 +334,8 @@ export function DirectChat({
                     <View style={s.dayLine} />
                   </View>
                 ) : null}
-                <View style={[s.messageRow, burst && s.messageBurst]}>
+                <Pressable onLongPress={() => openActions(m)} delayLongPress={260}
+                  style={({ pressed }) => [s.messageRow, burst && s.messageBurst, pressed && s.messagePressed]}>
                   {!burst ? (
                     <Pressable
                       accessibilityRole={onPressProfile ? 'button' : undefined}
@@ -371,18 +381,12 @@ export function DirectChat({
                       return null;
                     })()}
                     {m.edited ? <Text style={s.timestamp}>Edited</Text> : null}
-                    <DiscordIconButton name="more-horizontal" label="Message options" disabled={busy} onPress={() => {
-                      Alert.alert('Message options', undefined, [
-                        { text: 'Reply', onPress: () => beginAction('reply', m) },
-                        ...(m.mine ? [{ text: 'Edit', onPress: () => beginAction('edit', m) }] : []),
-                        ...(m.canDelete ? [{ text: 'Delete', onPress: () => Alert.alert('Delete message?', 'This removes the message from the conversation.', [
-                          { text: 'Cancel', style: 'cancel' },
-                          { text: 'Delete', style: 'destructive', onPress: () => void deleteMessage(m.messageId) },
-                        ]) }] : []),
-                      ], { cancelable: true });
-                    }} />
                   </View>
-                </View>
+                  <Pressable accessibilityRole="button" accessibilityLabel="Message actions" hitSlop={8}
+                    onPress={() => openActions(m)} style={({ pressed }) => [s.moreBtn, pressed && s.messagePressed]}>
+                    <Feather name="more-vertical" size={16} color={c.secondary} accessible={false} />
+                  </Pressable>
+                </Pressable>
               </View>
             );
           }}
@@ -416,6 +420,7 @@ export function DirectChat({
         <View style={s.composer}>
           <DiscordIconButton name="image" label="Attach a photo" disabled={busy || picking || target?.kind === 'edit'} onPress={() => void attachPhoto()} />
           <TextInput
+            ref={input}
             multiline
             maxLength={2000}
             style={[s.input, { height: inputHeight }]}
@@ -445,6 +450,15 @@ export function DirectChat({
         </View>
       </View>
 
+      <MessageActionSheet
+        message={menuMessage}
+        disabled={busy}
+        canEdit={menuMessage?.mine}
+        onClose={() => setMenuMessage(undefined)}
+        onReply={message => beginAction('reply', message)}
+        onEdit={message => beginAction('edit', message)}
+        onDelete={message => void deleteMessage(message.messageId)}
+      />
     </View>
   );
 }
@@ -483,6 +497,8 @@ const s = StyleSheet.create({
     marginTop: 14,
     paddingHorizontal: 4,
   },
+  messagePressed: { backgroundColor: c.hover },
+  moreBtn: { width: 32, height: 32, borderRadius: 6, alignItems: 'center', justifyContent: 'center' },
   messageBurst: { marginTop: 2, paddingLeft: 56 },
   details: { flex: 1, minWidth: 0, gap: 2 },
   authorRow: { flexDirection: 'row', alignItems: 'center', gap: 6 },

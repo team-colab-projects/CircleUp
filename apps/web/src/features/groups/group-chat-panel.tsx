@@ -1,5 +1,7 @@
 ﻿'use client';
 
+import { randomUuid } from '../../lib/random-uuid';
+import { MessageActions } from '../social/message-actions';
 import { useEffect, useRef, useState } from 'react';
 import {
   previewMessageBody,
@@ -45,7 +47,7 @@ function Conversation({
   groupName: string;
   onPressProfile?: (target: { userId: string; displayName: string; isMe: boolean }) => void;
 }) {
-  const chat = useChat(transport, groupId, () => crypto.randomUUID());
+  const chat = useChat(transport, groupId, randomUuid);
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -109,7 +111,7 @@ function Conversation({
       return {
         file,
         previewUrl: URL.createObjectURL(file),
-        key: crypto.randomUUID(),
+        key: randomUuid(),
       };
     });
     composer.current?.focus();
@@ -209,9 +211,14 @@ function Conversation({
                   {curDate.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}
                 </div>
               )}
-              <div
-                data-message
+              <MessageActions
                 className={styles.message}
+                disabled={busy}
+                onReply={() => { chat.start('reply', m); composer.current?.focus(); }}
+                onEdit={m.mine && !m.photoId ? () => { chat.start('edit', m); composer.current?.focus(); } : undefined}
+                onDelete={m.canDelete ? () => {
+                  if (window.confirm('Delete this message for everyone?')) void chat.submit(m);
+                } : undefined}
                 style={burst ? { paddingTop: 2, paddingBottom: 2 } : undefined}
               >
                 {burst ? (
@@ -261,29 +268,8 @@ function Conversation({
                       {m.edited && <small> (edited)</small>}
                     </p>
                   ) : null}
-                  <div className={styles.actions}>
-                    <button type="button" disabled={busy} onClick={() => chat.start('reply', m)}>
-                      Reply
-                    </button>
-                    {m.mine && !m.photoId && (
-                      <button type="button" disabled={busy} onClick={() => chat.start('edit', m)}>
-                        Edit
-                      </button>
-                    )}
-                    {m.canDelete && (
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() => {
-                          if (window.confirm('Delete this message for everyone?')) void chat.submit(m);
-                        }}
-                      >
-                        Delete
-                      </button>
-                    )}
-                  </div>
                 </div>
-              </div>
+              </MessageActions>
             </div>
           );
         })}

@@ -93,7 +93,7 @@ export const Context = createContext<Scope | null>(null);
 export function useCircle() {
   return useContext(Context)!;
 }
-export function useAction(ui: Kit) {
+export function useAction(ui: Kit, pendingLabel = 'Working…') {
   const ref = useRef(false),
     [pending, busy] = useState(false),
     [note, info] = useState(''),
@@ -119,7 +119,7 @@ export function useAction(ui: Kit) {
     run,
     status: (
       <>
-        {pending && <Label kind="muted">Working…</Label>}
+        {pending && <Label kind="muted">{pendingLabel}</Label>}
         {!!note && <Label kind="good">{note}</Label>}
         {!!error && <Label kind="error">{error}</Label>}
       </>

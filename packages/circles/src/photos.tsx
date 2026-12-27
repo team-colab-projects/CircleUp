@@ -6,7 +6,8 @@ import { safeLink } from './api';
 export function Photos() {
   const { api, ui, group: { groupId, myRole }, demo } = useCircle();
   const { Box, Button, Label, Field, Photo } = ui;
-  const { run, pending, status } = useAction(ui);
+  const [uploadStage, setUploadStage] = useState('');
+  const { run, pending, status } = useAction(ui, uploadStage || 'Updating album…');
   const [rows, setRows] = useState<MediaPhoto[]>([]);
   const [albums, setAlbums] = useState<Pick<Album, 'albumId' | 'name' | 'photoCount'>[]>([]);
   const [albumId, setAlbumId] = useState('');
@@ -16,7 +17,6 @@ export function Photos() {
   const [photoCursor, setPhotoCursor] = useState('');
   const [albumCursor, setAlbumCursor] = useState('');
   const [retry, setRetry] = useState<{ uploadId: string; albumId: string }>();
-  const [uploading, setUploading] = useState(false);
   const admin = myRole === 1 || myRole === 2;
   const album = albums.find(item => item.albumId === albumId);
   const selected = rows.find(photo => photo.assetId === focus);
@@ -48,10 +48,16 @@ export function Photos() {
 
   async function finish(upload: { uploadId: string; albumId: string }) {
     const request = { uploadId: upload.uploadId };
-    await api.write('finish', request, options => api.media.completeUpload(request, options));
-    setRetry(undefined);
-    await Promise.all([loadPhotos(upload.albumId), loadAlbums()]);
-    return upload.albumId ? 'Added to album.' : 'Added to group photos.';
+    setUploadStage('Processing upload…');
+    try {
+      await api.write('finish', request, options => api.media.completeUpload(request, options));
+      setRetry(undefined);
+      setUploadStage('Refreshing album…');
+      await Promise.all([loadPhotos(upload.albumId), loadAlbums()]);
+      return upload.albumId ? 'Added to album.' : 'Added to group photos.';
+    } finally {
+      setUploadStage('');
+    }
   }
 
   async function upload(camera: boolean) {
@@ -63,7 +69,7 @@ export function Photos() {
       throw new Error('Choose a JPEG, PNG or WebP up to 10 MB, or a video up to 50 MB.');
     }
     const request = { groupId, filename: file.name, sizeBytes: BigInt(file.size), contentType: file.mime, albumId: albumId || undefined };
-    setUploading(true);
+    setUploadStage('Uploading file…');
     try {
       const result = await api.write('upload', request, options => api.media.createUpload(request, options));
       await file.put(safeLink(result.uploadUrl));
@@ -71,7 +77,7 @@ export function Photos() {
       setRetry(attempt);
       return await finish(attempt);
     } finally {
-      setUploading(false);
+      setUploadStage('');
     }
   }
 
@@ -93,7 +99,7 @@ export function Photos() {
           <Label kind="title">{album?.name || 'Group album'}</Label>
           <Label kind="muted">{album ? `${album.photoCount} ${album.photoCount === 1 ? 'item' : 'items'}` : 'Photos and videos saved to this circle’s album'}</Label>
         </Box>
-        <Button label={showAlbums ? 'Hide albums' : 'Albums'} selected={showAlbums} disabled={pending}
+        <Button label={showAlbums ? 'Hide albums' : 'Albums'} selected={showAlbums}
           on={() => setShowAlbums(!showAlbums)} />
       </Box>
       {status}
@@ -111,7 +117,7 @@ export function Photos() {
         </Box> : !albums.length && <Label kind="muted">No albums yet.</Label>}
       </Box>}
       <Box kind="row">
-        <Button primary label={uploading ? 'Adding to album…' : 'Add to album'} disabled={pending || Boolean(retry)} on={() => run(() => upload(false))} />
+        <Button primary label="Add to album" disabled={pending || Boolean(retry)} on={() => run(() => upload(false))} />
         <Button label="Camera" disabled={pending || Boolean(retry)} on={() => run(() => upload(true))} />
         {!!albumId && !showAlbums && <Button label="All photos" disabled={pending} on={() => run(() => loadPhotos())} />}
         <Button label="Refresh" disabled={pending} on={() => run(async () => { await Promise.all([loadPhotos(albumId), loadAlbums()]); })} />

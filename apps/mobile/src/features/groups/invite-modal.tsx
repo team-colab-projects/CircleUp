@@ -1,3 +1,4 @@
+import { groupInviteLink } from '@circleup/circles';
 import Feather from '@expo/vector-icons/Feather';
 import { useEffect, useState } from 'react';
 import {
@@ -74,7 +75,7 @@ export function InviteModal({
   }, [visible, groupId, accessToken]);
 
   const inviteText = token
-    ? `Join "${groupName}" on CircleUp!\nInvite token: ${token}`
+    ? `Join "${groupName}" on CircleUp!\n${groupInviteLink('circleup://join', token)}`
     : '';
 
   async function shareInvite() {
@@ -180,7 +181,7 @@ export function InviteModal({
                 style={s.regenBtn}
               >
                 <Feather name="refresh-cw" size={13} color={mobileColors.link} />
-                <Text style={s.regenText}>New token</Text>
+                <Text style={s.regenText}>New link</Text>
               </Pressable>
             </View>
             {loading ? (
@@ -192,7 +193,7 @@ export function InviteModal({
               <>
                 <View style={s.tokenBox}>
                   <Text selectable style={s.tokenText}>
-                    {token}
+                    {groupInviteLink('circleup://join', token)}
                   </Text>
                 </View>
                 <Pressable

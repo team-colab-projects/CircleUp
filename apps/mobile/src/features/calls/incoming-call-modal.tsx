@@ -46,7 +46,7 @@ export function IncomingCallModal({
             Incoming {isVideo ? 'video' : 'voice'} call
           </Text>
           <Text style={modalStyles.caller}>{call.callerLabel}</Text>
-          <Text style={modalStyles.group}>{call.groupName || 'CircleUp circle'}</Text>
+          <Text style={modalStyles.group}>{call.peerId ? 'Direct message' : call.groupName || 'CircleUp circle'}</Text>
           <View style={modalStyles.actions}>
             <View style={modalStyles.actionCol}>
               <Pressable

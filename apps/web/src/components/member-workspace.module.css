@@ -218,11 +218,119 @@
 }
 .voiceChannel {
   display: flex;
-  align-items: center;
-  gap: 4px;
+  flex-direction: column;
+  gap: 2px;
 }
 .voiceChannel .channelRow {
+  width: 100%;
+}
+.voiceStatusText {
+  margin-left: auto;
+  flex: none;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--green);
+}
+.voiceErrorRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  margin: 2px 0 0 8px;
+  border-radius: 6px;
+  background: rgba(218, 55, 60, 0.14);
+  color: #ffb4b6;
+  font-size: 12px;
+}
+.voiceErrorRow span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.voiceRetryBtn {
+  flex: none;
+  border: 0;
+  border-radius: 5px;
+  padding: 4px 9px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.voiceRetryBtn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.voiceMemberList {
+  list-style: none;
+  margin: 2px 0 4px 18px;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 220px;
+  overflow-y: auto;
+}
+.voiceMemberItem {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 4px 8px;
+  border-radius: 6px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+}
+.voiceMemberItem:hover {
+  background: var(--bg-hover);
+}
+.voiceAvatar {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--bg-selected);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+  border: 2px solid transparent;
+}
+.voiceAvatarSpeaking {
+  border-color: var(--green);
+  box-shadow: 0 0 0 1px var(--green);
+}
+.voiceMemberName {
   flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.voiceYouTag {
+  flex: none;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 1px 5px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: var(--accent-ink);
+}
+.voiceStateIcons {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+}
+.voiceStateMuted {
+  color: #ffb4b6;
+}
+.voiceStateCam {
+  color: var(--green);
 }
 
 .dmSearchWrap {

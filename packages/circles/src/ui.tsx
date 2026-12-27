@@ -22,7 +22,10 @@ export type Kit = {
         | 'gallery'
         | 'list'
         | 'entry'
-        | 'body';
+        | 'body'
+        | 'eventCard'
+        | 'eventFooter'
+        | 'eventFilters';
     }
   >;
   Label: ComponentType<
@@ -59,6 +62,7 @@ export type Kit = {
   Photo: ComponentType<{
     full?: boolean;
     url: string;
+    contentType?: string;
     label: string;
     on: () => void;
   }>;
@@ -80,6 +84,10 @@ export type Scope = {
   group: Group;
   members: Member[];
   demo: boolean;
+  onEventCall?: (callId: string) => void;
+  planPollEvent: (poll: { id: string; title: string }) => void;
+  pollEvent?: { id: string; title: string };
+  clearPollEvent: () => void;
 };
 export const Context = createContext<Scope | null>(null);
 export function useCircle() {

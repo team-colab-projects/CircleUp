@@ -17,7 +17,7 @@ export function useChat(transport: Transport, groupId: string, uuid: () => strin
   const [target, setTarget] = useState<{ kind: 'reply' | 'edit'; message: ChatEntry }>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const retry = useRef<{ id: string; body: string; replyTo?: string } | undefined>(undefined);
+  const retry = useRef<{ id: string; body: string; replyTo?: string; photoId?: string } | undefined>(undefined);
   const [pages, setPages] = useState(1);
   const [revision, setRevision] = useState(0);
   const refresh = useCallback(() => setRevision(n => n + 1), []);
@@ -73,13 +73,15 @@ export function useChat(transport: Transport, groupId: string, uuid: () => strin
     retry.current = undefined;
   }
 
-  async function submit(remove?: ChatEntry) {
-    if (denied || pending.current || (!remove && !draft.trim())) return;
+  async function submit(remove?: ChatEntry, extra?: { photoId?: string; body?: string }) {
+    const nextBody = (extra?.body ?? draft).trim();
+    const photoId = extra?.photoId;
+    if (denied || pending.current || (!remove && !nextBody && !photoId)) return;
     pending.current = true;
     setBusy(true);
     setError('');
     try {
-      const body = draft.trim();
+      const body = nextBody;
       if (remove) {
         await client.deleteMessage({ groupId, messageId: remove.messageId }, options);
         if (target?.message.messageId === remove.messageId) cancel();
@@ -88,15 +90,17 @@ export function useChat(transport: Transport, groupId: string, uuid: () => strin
         cancel();
       } else {
         const replyTo = target?.message.messageId;
-        if (!retry.current || retry.current.body !== body || retry.current.replyTo !== replyTo) {
-          retry.current = { id: uuid(), body, replyTo };
+        if (!retry.current || retry.current.body !== body || retry.current.replyTo !== replyTo || retry.current.photoId !== photoId) {
+          retry.current = { id: uuid(), body, replyTo, photoId };
         }
-        await client.sendMessage({ groupId, messageId: retry.current.id, body, replyTo }, options);
+        await client.sendMessage({ groupId, messageId: retry.current.id, body, replyTo, photoId }, options);
         cancel();
       }
       refresh();
+      return true;
     } catch (e) {
       setError(ConnectError.from(e).rawMessage || 'Message action failed. Try again.');
+      return false;
     } finally {
       pending.current = false;
       setBusy(false);

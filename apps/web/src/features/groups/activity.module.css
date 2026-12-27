@@ -12,6 +12,7 @@
 }
 .stack,
 .card,
+.eventCard,
 .list,
 .section:not([hidden]),
 .grid,
@@ -31,6 +32,8 @@
 }
 .entry,
 .row,
+.eventFilters,
+.eventFooter,
 .between,
 .bar {
   display: flex;
@@ -39,6 +42,8 @@
   min-width: 0;
 }
 .row,
+.eventFilters,
+.eventFooter,
 .between {
   flex-wrap: wrap;
   gap: 9px;
@@ -90,11 +95,23 @@
   gap: 22px;
 }
 .card,
+.eventCard,
 .list {
   background: var(--panel);
   border: 1px solid var(--line);
   padding: clamp(15px, 2vw, 24px);
   border-radius: 8px;
+}
+.eventCard {
+  border-radius: 14px;
+  gap: 12px;
+}
+.eventCard > .entry {
+  align-items: flex-start;
+}
+.eventFooter {
+  border-top: 1px solid var(--line);
+  padding-top: 12px;
 }
 .list {
   gap: 0;

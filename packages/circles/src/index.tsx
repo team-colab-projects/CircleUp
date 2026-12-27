@@ -6,7 +6,9 @@ import { Expenses } from './expenses';
 import { Events } from './events';
 import { Photos } from './photos';
 import { Polls } from './polls';
+export { groupInviteLink, groupInviteToken } from './invite-link';
 export { useChat } from './chat';
+export { previewMessageBody } from './message-preview';
 export type { Kit } from './ui';
 const tabs = { Expenses, Events, Polls, Photos };
 export type ActivitySection = keyof typeof tabs;
@@ -24,6 +26,8 @@ type Props = {
   token?: string;
   groupId?: string;
   section?: ActivitySection;
+  onSectionChange?: (section: ActivitySection) => void;
+  onEventCall?: (callId: string) => void;
 };
 export function Circles(props: Props) {
   const [demo, preview] = useState(false);
@@ -43,6 +47,8 @@ function Workspace({
   token,
   groupId,
   section,
+  onSectionChange,
+  onEventCall,
   demo,
   toggle,
 }: Props & { demo: boolean; toggle: () => void }) {
@@ -57,6 +63,7 @@ function Workspace({
     [members, fill] = useState<Member[]>([]),
     [me, identify] = useState('');
   const [tab, pick] = useState('Expenses');
+  const [pollEvent, setPollEvent] = useState<{ id: string; title: string; groupId: string }>();
   async function choose(g: Group, silent = false) {
     let cursor = '';
     const rows: Member[] = [];
@@ -187,7 +194,19 @@ function Workspace({
       {group && (
         <Context.Provider
           key={group.groupId}
-          value={{ ui, api, me, members, group, demo }}
+          value={{
+            ui, api, me, members, group, demo, onEventCall,
+            pollEvent: pollEvent?.groupId === group.groupId ? pollEvent : undefined,
+            clearPollEvent: () => setPollEvent(undefined),
+            planPollEvent: poll => {
+              setPollEvent({ ...poll, groupId: group.groupId });
+              if (onSectionChange) onSectionChange('Events');
+              else {
+                pick('Events');
+                visit(previous => previous.includes('Events') ? previous : [...previous, 'Events']);
+              }
+            },
+          }}
         >
           {!section && <Box kind="bar">
             {Object.keys(tabs).map((x) => (

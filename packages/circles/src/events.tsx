@@ -1,401 +1,296 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { RsvpResponse, type EventItem } from '@circleup/generated/web/events/v1/events_pb';
 import { local, time } from './api';
 import { useCircle, useAction } from './ui';
-type Item = {
-  eventId: string;
-  title: string;
-  description: string;
-  location: string;
-  status: string;
+
+type Event = Omit<EventItem, '$typeName' | 'startsAt' | 'endsAt'> & {
   startsAt?: { seconds: bigint };
   endsAt?: { seconds: bigint };
 };
+type Filter = 'Upcoming' | 'Past' | 'Cancelled';
+type Draft = { id?: string; title: string; description: string; location: string; start: string; end: string };
+const filters: Filter[] = ['Upcoming', 'Past', 'Cancelled'];
+const responses = [
+  { label: 'Going', value: RsvpResponse.GOING },
+  { label: 'Maybe', value: RsvpResponse.MAYBE },
+  { label: 'Can’t go', value: RsvpResponse.DECLINED },
+];
+
+function dateMs(value?: { seconds: bigint }) {
+  return value ? Number(value.seconds) * 1000 : 0;
+}
+
+function dateRange(start: Date, end: Date) {
+  const date = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  const clock = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
+  const endDate = start.toDateString() === end.toDateString() ? '' : date.format(end) + ', ';
+  return date.format(start) + ' · ' + clock.format(start) + ' – ' + endDate + clock.format(end);
+}
+
+function draftFor(event?: Event): Draft {
+  const nextHour = Date.now() + 3600000;
+  return {
+    id: event?.eventId,
+    title: event?.title ?? '',
+    description: event?.description ?? '',
+    location: event?.location ?? '',
+    start: local(dateMs(event?.startsAt) || nextHour),
+    end: local(dateMs(event?.endsAt) || nextHour + 3600000),
+  };
+}
+
 export function Events() {
-  const {
-      ui,
-      api,
-      group: { groupId },
-      demo,
-    } = useCircle(),
-    { Label, Box, Field, Button } = ui;
+  const { ui, api, group, demo, pollEvent, clearPollEvent, onEventCall } = useCircle();
+  const { Label, Box, Button, Field, DateBadge } = ui;
   const { run, pending, status } = useAction(ui);
-  const [view, filter] = useState('All');
-  const [places, showPlaces] = useState(false);
-  const [fromPoll, togglePoll] = useState(false);
-  const [items, fill] = useState<Item[]>(() => {
-      if (!demo) return [];
-      const d = new Date();
-      d.setDate(d.getDate() + 1);
-      d.setHours(8, 30, 0, 0);
-      return [
-        {
-          eventId: 'demo',
-          title: 'Breakfast before the drive',
-          description: 'Meet at the main entrance.',
-          location: 'Coimbatore Junction',
-          startsAt: time(local(d.getTime())),
-          endsAt: time(local(d.getTime() + 3600000)),
-          status: 'SCHEDULED',
-        },
-      ];
-    }),
-    [cursor, next] = useState(''),
-    [editing, edit] = useState(''),
-    [open, show] = useState(false);
-  const [title, name] = useState(''),
-    [description, describe] = useState(''),
-    [location, locate] = useState(''),
-    [pollId, poll] = useState('');
-  const [start, from] = useState(''),
-    [end, to] = useState(''),
-    [lat, x] = useState(''),
-    [lon, y] = useState('');
-  const [nearby, options] = useState<string[]>([]),
-    [answers, answer] = useState<Record<string, number>>({});
-  const paginated = useRef(false);
-  async function load(page = '') {
+  const [filter, setFilter] = useState<Filter>('Upcoming');
+  const [draft, setDraft] = useState<Draft | null>(null);
+  const [items, setItems] = useState<Event[]>(() => {
+    if (!demo) return [];
+    const event = draftFor();
+    return [{
+      eventId: 'demo', title: 'Breakfast before the drive', description: 'Meet at the main entrance.',
+      location: 'Coimbatore Junction', startsAt: time(event.start), endsAt: time(event.end),
+      status: 'SCHEDULED', myRsvp: RsvpResponse.UNSPECIFIED, goingCount: 0, maybeCount: 0, canManage: true,
+    }];
+  });
+  const [cursor, setCursor] = useState('');
+  const [loaded, setLoaded] = useState(demo);
+  const [loading, setLoading] = useState(!demo);
+  const [loadError, setLoadError] = useState(false);
+  const [now, setNow] = useState(Date.now);
+  const [placesOpen, setPlacesOpen] = useState(false);
+  const [latitude, setLatitude] = useState('');
+  const [longitude, setLongitude] = useState('');
+  const [places, setPlaces] = useState<string[]>([]);
+
+  const load = useCallback(async (page = '', signal?: AbortSignal) => {
     if (demo) return;
-    paginated.current = Boolean(page);
-    const data = await api.events.listEvents(
-      { groupId, cursor: page },
-      api.read,
-    );
-    fill((old) =>
-      [...(page ? old : []), ...data.events].sort(
-        (a, b) => Number(a.startsAt?.seconds) - Number(b.startsAt?.seconds),
-      ),
-    );
-    next(data.cursor);
-  }
-  useEffect(() => {
-    void run(() => load());
-  }, []);
-  useEffect(() => {
-    if (demo || open) return;
-    const timer = setInterval(() => {
-      if (!paginated.current) void load().catch(() => {});
-    }, 15_000);
-    return () => clearInterval(timer);
-  }, [demo, open, groupId, api]);
-  function form(e?: Item) {
-    edit(e?.eventId || '');
-    name(e?.title || '');
-    describe(e?.description || '');
-    locate(e?.location || '');
-    poll('');
-    togglePoll(false);
-    showPlaces(false);
-    options([]);
-    x('');
-    y('');
-    from(local(e ? Number(e.startsAt?.seconds) * 1000 : Date.now() + 3600000));
-    to(local(e ? Number(e.endsAt?.seconds) * 1000 : Date.now() + 7200000));
-    show(true);
-  }
-  async function save() {
-    const startsAt = time(start),
-      endsAt = time(end);
-    if (startsAt.seconds >= endsAt.seconds)
-      throw Error('End time must follow start time.');
-    if (!pollId && !title.trim()) throw Error('Enter an event title.');
-    const details = {
-      startsAt,
-      endsAt,
-      title: title.trim(),
-      description,
-      location,
-    };
-    if (demo) {
-      fill((old) => [
-        ...old.filter((e) => e.eventId !== editing),
-        {
-          ...details,
-          eventId: editing || String(Date.now()),
-          status: 'SCHEDULED',
-        },
-      ]);
-    } else if (editing) {
-      const data = { ...details, eventId: editing };
-      await api.write('edit', data, (o) => api.events.editEvent(data, o));
-    } else if (pollId) {
-      const data = { groupId, pollId: pollId.trim(), startsAt, endsAt };
-      await api.write('winner', data, (o) =>
-        api.events.createFromPoll(data, o),
-      );
-    } else {
-      const data = { groupId, ...details };
-      await api.write('create', data, (o) => api.events.createEvent(data, o));
+    setLoading(true);
+    setLoadError(false);
+    try {
+      const data = await api.events.listEvents({ groupId: group.groupId, cursor: page }, { ...api.read, signal });
+      if (signal?.aborted) return;
+      setItems(previous => {
+        const merged = new Map((page ? previous : []).map(event => [event.eventId, event]));
+        for (const event of data.events) merged.set(event.eventId, event);
+        return [...merged.values()];
+      });
+      setCursor(data.cursor);
+      setLoaded(true);
+      setNow(Date.now());
+    } catch {
+      if (!signal?.aborted) setLoadError(true);
+    } finally {
+      if (!signal?.aborted) setLoading(false);
     }
-    show(false);
-    filter('All');
-    await load();
-    return 'Event saved.';
+  }, [api, demo, group.groupId]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load('', controller.signal);
+    const timer = setInterval(() => setNow(Date.now()), 30000);
+    return () => {
+      controller.abort();
+      clearInterval(timer);
+    };
+  }, [load]);
+
+  useEffect(() => {
+    if (pollEvent) setDraft({ ...draftFor(), title: pollEvent.title });
+  }, [pollEvent]);
+
+  function begin(event?: Event) {
+    setDraft(draftFor(event));
+    setPlacesOpen(false);
+    setPlaces([]);
+    setLatitude('');
+    setLongitude('');
   }
-  const now = Date.now();
-  const category = (e: Item) =>
-    e.status === 'CANCELLED'
-      ? 'Cancelled'
-      : Number(e.endsAt?.seconds) * 1000 <= now
-        ? 'Past'
-        : 'Upcoming';
-  const visible = items
-    .filter((e) => view === 'All' || category(e) === view)
-    .sort((a, b) => {
-      const rank = (e: Item) =>
-        category(e) === 'Upcoming' ? 0 : category(e) === 'Past' ? 1 : 2;
-      return (
-        rank(a) - rank(b) ||
-        (Number(a.startsAt?.seconds) - Number(b.startsAt?.seconds)) *
-          (rank(a) ? -1 : 1)
-      );
-    });
+
+  function closeForm() {
+    setDraft(null);
+    if (pollEvent) clearPollEvent();
+  }
+
+  async function save() {
+    if (!draft) return;
+    const title = draft.title.trim();
+    if (!title || title.length > 200) throw new Error('Enter an event title of 200 characters or fewer.');
+    const startsAt = time(draft.start);
+    const endsAt = time(draft.end);
+    if (endsAt.seconds <= startsAt.seconds) throw new Error('End time must be after the start time.');
+    const details = { title, startsAt, endsAt, location: draft.location.trim(), description: draft.description.trim() };
+
+    if (demo) {
+      const eventId = draft.id || String(Date.now());
+      setItems(previous => [...previous.filter(event => event.eventId !== eventId), {
+        ...details, eventId, status: 'SCHEDULED', myRsvp: RsvpResponse.UNSPECIFIED,
+        goingCount: 0, maybeCount: 0, canManage: true,
+      }]);
+    } else if (draft.id) {
+      const data = { ...details, eventId: draft.id };
+      await api.write('edit', data, options => api.events.editEvent(data, options));
+    } else if (pollEvent) {
+      const data = { groupId: group.groupId, pollId: pollEvent.id, startsAt, endsAt };
+      await api.write('winner', data, options => api.events.createFromPoll(data, options));
+    } else {
+      const data = { groupId: group.groupId, ...details };
+      await api.write('create', data, options => api.events.createEvent(data, options));
+    }
+    closeForm();
+    setFilter(dateMs(endsAt) <= Date.now() ? 'Past' : 'Upcoming');
+    await load();
+    return draft.id ? 'Event updated.' : 'Event saved.';
+  }
+
+  async function respond(event: Event, value: RsvpResponse) {
+    const data = { eventId: event.eventId, response: value };
+    if (!demo) await api.write('rsvp', data, options => api.events.setRSVP(data, options));
+    setItems(previous => previous.map(item => item.eventId === event.eventId ? {
+      ...item,
+      myRsvp: value,
+      goingCount: Math.max(0, item.goingCount - Number(item.myRsvp === RsvpResponse.GOING) + Number(value === RsvpResponse.GOING)),
+      maybeCount: Math.max(0, item.maybeCount - Number(item.myRsvp === RsvpResponse.MAYBE) + Number(value === RsvpResponse.MAYBE)),
+    } : item));
+    return 'RSVP saved.';
+  }
+
+  async function cancel(event: Event) {
+    if (!(await ui.confirm('Cancel ' + event.title + ' for everyone?'))) return;
+    const data = { eventId: event.eventId };
+    if (!demo) await api.write('cancel', data, options => api.events.cancelEvent(data, options));
+    setItems(previous => previous.map(item => item.eventId === event.eventId ? { ...item, status: 'CANCELLED' } : item));
+    return 'Event cancelled.';
+  }
+
+  const visible = items.filter(event => {
+    if (event.status === 'CANCELLED') return filter === 'Cancelled';
+    return dateMs(event.endsAt) <= now ? filter === 'Past' : filter === 'Upcoming';
+  }).sort((a, b) => (dateMs(a.startsAt) - dateMs(b.startsAt)) * (filter === 'Upcoming' ? 1 : -1));
+
   return (
     <>
       <Box kind="between">
-        <Label kind="heading">Group calendar</Label>
-        {!open && <Button primary label="+ New event" on={() => form()} />}
+        <Box kind="body">
+          <Label kind="title">Events</Label>
+          <Label kind="muted">{group.name}</Label>
+        </Box>
+        {!draft && <Box kind="row">
+          {!demo && <Button label="Refresh" disabled={loading || pending} on={() => void load()} />}
+          <Button primary label="New event" disabled={pending} on={() => begin()} />
+        </Box>}
       </Box>
       {status}
-      {!open && (
-        <Box kind="row">
-          {['All', 'Upcoming', 'Past', 'Cancelled'].map((v) => (
-            <Button
-              key={v}
-              label={v === 'Cancelled' ? 'Cancelled events' : v}
-              selected={v === view}
-              on={() => filter(v)}
-            />
-          ))}
-        </Box>
-      )}
-      {open && (
-        <Box kind="card">
-          <Label kind="heading">
-            {editing ? 'Edit event' : 'Plan an event'}
-          </Label>
-          {!demo && !editing && (
-            <Button
-              label={fromPoll ? 'Enter event details' : 'Use a poll result'}
-              on={() => {
-                togglePoll(!fromPoll);
-                poll('');
-              }}
-            />
-          )}
-          {!demo && !editing && fromPoll && (
-            <Field
-              name="Winning poll ID (optional)"
-              value={pollId}
-              set={poll}
-            />
-          )}
-          {!pollId && (
+      {draft ? (
+        <Box kind="eventCard">
+          <Label kind="heading">{draft.id ? 'Edit event' : pollEvent ? 'Schedule poll winner' : 'New event'}</Label>
+          {pollEvent ? <Label kind="heading">{pollEvent.title}</Label> : (
             <>
-              <Field name="Title" value={title} set={name} />
-              <Field name="Description" value={description} set={describe} />
-              <Field name="Meeting place" value={location} set={locate} />
-              {!demo && (
-                <Button
-                  label={places ? 'Hide nearby search' : 'Search nearby places'}
-                  on={() => showPlaces(!places)}
-                />
-              )}
-              {!demo && places && (
-                <>
+              <Field name="Event name" value={draft.title} set={title => setDraft({ ...draft, title })} />
+              <Field name="Meeting place (optional)" value={draft.location} set={location => setDraft({ ...draft, location })} />
+              <Field name="Details (optional)" value={draft.description} set={description => setDraft({ ...draft, description })} />
+              {!demo && <Button label={placesOpen ? 'Hide nearby search' : 'Find a meeting place'} on={() => setPlacesOpen(!placesOpen)} />}
+              {placesOpen && (
+                <Box kind="card">
                   <Box kind="row">
-                    <Field name="Latitude" value={lat} set={x} />
-                    <Field name="Longitude" value={lon} set={y} />
+                    <Field name="Latitude" value={latitude} set={setLatitude} />
+                    <Field name="Longitude" value={longitude} set={setLongitude} />
                   </Box>
-                  <Button
-                    label="Find places within 5 km"
-                    on={() =>
-                      run(async () => {
-                        if (
-                          !lat.trim() ||
-                          !lon.trim() ||
-                          !(Math.abs(+lat) <= 90 && Math.abs(+lon) <= 180)
-                        )
-                          throw Error('Enter valid coordinates.');
-                        const r = await api.places.nearby(
-                          {
-                            latitude: +lat,
-                            longitude: +lon,
-                            radiusMeters: 5000,
-                          },
-                          api.read,
-                        );
-                        options(r.places.map((p) => p.name + ', ' + p.address));
-                        return r.places.length
-                          ? 'Select a meeting place.'
-                          : 'No places nearby.';
-                      })
+                  <Button label="Search within 5 km" disabled={pending} on={() => run(async () => {
+                    if (!latitude.trim() || !longitude.trim() || !(Math.abs(+latitude) <= 90 && Math.abs(+longitude) <= 180)) {
+                      throw new Error('Enter valid latitude and longitude.');
                     }
-                  />
-                  {nearby.map((p, i) => (
-                    <Button
-                      key={i}
-                      label={p}
-                      on={() => locate(p)}
-                      selected={location === p}
-                    />
-                  ))}
-                </>
+                    const result = await api.places.nearby({ latitude: +latitude, longitude: +longitude, radiusMeters: 5000 }, api.read);
+                    setPlaces(result.places.map(place => place.name + ', ' + place.address));
+                    if (!result.places.length) return 'No places found nearby.';
+                  })} />
+                  {places.map(place => <Button key={place} label={place} on={() => {
+                    setDraft({ ...draft, location: place });
+                    setPlacesOpen(false);
+                  }} />)}
+                </Box>
               )}
             </>
           )}
+          <Label kind="muted">Times are shown in your local time zone.</Label>
           <Box kind="row">
-            <Field
-              name="Starts · local time"
-              type="date"
-              value={start}
-              set={(v) => {
-                from(v);
-                if (v && v >= end && Number.isFinite(Date.parse(v)))
-                  to(local(Date.parse(v) + 3600000));
-              }}
-            />
-            <Field name="Ends · local time" type="date" value={end} set={to} />
+            <Field name="Starts" type="date" value={draft.start} set={start => {
+              const startMs = Date.parse(start);
+              const duration = Date.parse(draft.end) - Date.parse(draft.start);
+              const end = Number.isFinite(startMs) && start >= draft.end ? local(startMs + Math.max(duration || 0, 3600000)) : draft.end;
+              setDraft({ ...draft, start, end });
+            }} />
+            <Field name="Ends" type="date" value={draft.end} set={end => setDraft({ ...draft, end })} />
           </Box>
-          <Box kind="row">
-            <Button
-              primary
-              label="Save event"
-              selected
-              disabled={pending}
-              on={() => run(save)}
-            />
-            <Button label="Discard" on={() => show(false)} />
+          <Box kind="eventFooter">
+            <Button primary label={draft.id ? 'Save changes' : 'Create event'} disabled={pending} on={() => run(save)} />
+            <Button label="Discard" disabled={pending} on={closeForm} />
           </Box>
         </Box>
-      )}
-      {!visible.length && !pending && !open && (
-        <Label kind="muted">
-          {cursor
-            ? 'No matches on this page. Load more events below.'
-            : view === 'All'
-              ? 'Plan your first meetup.'
-              : 'No ' + view.toLowerCase() + ' events.'}
-        </Label>
-      )}
-      <Box kind="grid">
-        {visible.map((e) => {
-          const eventId = e.eventId;
-          const start = new Date(Number(e.startsAt?.seconds) * 1000),
-            end = new Date(Number(e.endsAt?.seconds) * 1000);
-          const date = (d: Date) =>
-            d.toLocaleDateString(undefined, {
-              weekday: 'short',
-              day: 'numeric',
-              month: 'short',
-            });
-          const clock = (d: Date) =>
-            d.toLocaleTimeString(undefined, {
-              hour: 'numeric',
-              minute: '2-digit',
-            });
-          return (
-            <Box kind="card" key={eventId}>
-              <Box kind="entry">
-                <ui.DateBadge
-                  day={String(start.getDate())}
-                  month={start
-                    .toLocaleString(undefined, { month: 'short' })
-                    .toUpperCase()}
-                />
-                <Box kind="body">
-                  <Label kind="heading">{e.title}</Label>
-                  <Label kind="muted">
-                    {date(start)} · {clock(start)} –{' '}
-                    {start.toDateString() !== end.toDateString()
-                      ? date(end) + ' '
-                      : ''}
-                    {clock(end)}
-                  </Label>
-                </Box>
-              </Box>
-              {!!e.location && <Label>{e.location}</Label>}
-              {!!e.description && <Label kind="muted">{e.description}</Label>}
-              {e.status === 'CANCELLED' ? (
-                <Label kind="error">Cancelled</Label>
-              ) : category(e) === 'Past' ? (
-                <Label kind="muted">Ended</Label>
-              ) : (
-                <>
-                  <Box kind="row">
-                    {['Going', 'Decline', 'Maybe'].map((v, i) => (
-                      <Button
-                        key={v}
-                        label={v}
-                        selected={answers[eventId] === i + 1}
-                        on={() =>
-                          run(async () => {
-                            const data = { eventId, response: i + 1 };
-                            if (!demo)
-                              await api.write('rsvp', data, (o) =>
-                                api.events.setRSVP(data, o),
-                              );
-                            answer({ ...answers, [eventId]: i + 1 });
-                            return 'RSVP saved.';
-                          })
-                        }
-                      />
-                    ))}
-                  </Box>
-                  <Box kind="row">
-                    {!demo && (
-                      <Button
-                        label="Start group call"
-                        on={() =>
-                          run(async () => {
-                            const r = await api.write(
-                              'call',
-                              { eventId },
-                              (o) => api.events.startEventCall({ eventId }, o),
-                            );
-                            return 'Group call started · ' + r.callId;
-                          })
-                        }
-                      />
-                    )}
-                    <Button label="Edit" on={() => form(e)} />
-                    <Button
-                      danger
-                      label="Cancel event"
-                      on={() =>
-                        run(async () => {
-                          if (
-                            !(await ui.confirm(
-                              'Cancel ' + e.title + ' for everyone?',
-                            ))
-                          )
-                            return;
-                          if (demo)
-                            fill(
-                              items.map((item) =>
-                                item === e
-                                  ? { ...e, status: 'CANCELLED' }
-                                  : item,
-                              ),
-                            );
-                          else {
-                            await api.write('cancel', { eventId }, (o) =>
-                              api.events.cancelEvent({ eventId }, o),
-                            );
-                            await load();
-                          }
-                          return 'Event cancelled.';
-                        })
-                      }
-                    />
-                  </Box>
-                </>
-              )}
+      ) : (
+        <>
+          <Box kind="eventFilters">
+            {filters.map(value => <Button key={value} label={value} selected={filter === value} on={() => setFilter(value)} />)}
+          </Box>
+          {loading && <Label kind="muted">{loaded ? 'Refreshing events…' : 'Loading events…'}</Label>}
+          {loadError && <Box kind="row">
+            <Label kind="error">Couldn’t load events.</Label>
+            <Button label="Try again" on={() => void load(cursor && loaded ? cursor : '')} />
+          </Box>}
+          {loaded && !loadError && !visible.length && (
+            <Box kind="eventCard">
+              <Label kind="heading">No {filter.toLowerCase()} events{cursor ? ' on this page' : ''}</Label>
+              {filter === 'Upcoming' && !cursor && <Label kind="muted">Create an event to share a time and meeting place with your group.</Label>}
             </Box>
-          );
-        })}
-      </Box>
-      {!!cursor && (
-        <Button label="Load more" on={() => run(() => load(cursor))} />
+          )}
+          <Box kind="grid">
+            {visible.map(event => {
+              const start = new Date(dateMs(event.startsAt));
+              const end = new Date(dateMs(event.endsAt));
+              const active = filter === 'Upcoming';
+              const statusText = active ? (start.getTime() <= now ? 'Happening now' : 'Scheduled') : (filter === 'Past' ? 'Ended' : 'Cancelled');
+              const response = responses.find(option => option.value === event.myRsvp);
+              return (
+                <Box kind="eventCard" key={event.eventId}>
+                  <Box kind="entry">
+                    <DateBadge day={String(start.getDate())} month={start.toLocaleString(undefined, { month: 'short' }).toUpperCase()} />
+                    <Box kind="body">
+                      <Label kind={statusText === 'Happening now' ? 'good' : 'muted'}>{statusText}</Label>
+                      <Label kind="heading">{event.title}</Label>
+                      <Label>{dateRange(start, end)}</Label>
+                    </Box>
+                  </Box>
+                  {!!event.location && <Label>Meet at {event.location}</Label>}
+                  {!!event.description && <Label kind="muted">{event.description}</Label>}
+                  {filter !== 'Cancelled' && (
+                    <Label kind="muted">{event.goingCount} going · {event.maybeCount} maybe{response ? ' · You: ' + response.label : ''}</Label>
+                  )}
+                  {active && (
+                    <Box kind="eventFooter">
+                      <Label>Your RSVP</Label>
+                      {responses.map(({ label, value }) => <Button key={value} label={label}
+                        selected={event.myRsvp === value} disabled={pending || loading}
+                        on={() => run(() => respond(event, value))} />)}
+                    </Box>
+                  )}
+                  {active && event.canManage && (
+                    <Box kind="row">
+                      {onEventCall && !demo && <Button label="Start group call" disabled={pending} on={() => run(async () => {
+                        const data = { eventId: event.eventId };
+                        const result = await api.write('call', data, options => api.events.startEventCall(data, options));
+                        onEventCall(result.callId);
+                      })} />}
+                      <Button label="Edit event" disabled={pending} on={() => begin(event)} />
+                      <Button danger label="Cancel event" disabled={pending} on={() => run(() => cancel(event))} />
+                    </Box>
+                  )}
+                </Box>
+              );
+            })}
+          </Box>
+          {!!cursor && <Button label="Load more events" disabled={loading || pending} on={() => void load(cursor)} />}
+        </>
       )}
     </>
   );

@@ -1,6 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Pressable, Share, Text, TextInput, View } from 'react-native';
 import { ConnectError } from '@connectrpc/connect';
 import {
   GroupRole,
@@ -12,7 +12,7 @@ import {
 import { groupsClient } from '../auth/grpc';
 import { mobileColors, sharedStyles as styles } from '../mobile-styles';
 import { DiscordAvatar } from '../../components/discord-ui';
-import type { ActivitySection } from '@circleup/circles';
+import { groupInviteLink, groupInviteToken, type ActivitySection } from '@circleup/circles';
 
 function roleLabel(role: GroupRole): string {
   if (role === GroupRole.OWNER) return 'Owner';
@@ -145,7 +145,7 @@ export function GroupsScreen({
         { headers: authHeaders },
       );
       setGeneratedToken(res.inviteToken);
-      setNotice('Invite token created. Share it before closing this screen.');
+      setNotice('Invite link created.');
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage);
     } finally {
@@ -176,18 +176,19 @@ export function GroupsScreen({
   }
 
   async function handleRespondInvite(accept: boolean) {
-    if (!inviteToken.trim() || pending) return;
+    const token = groupInviteToken(inviteToken) ?? inviteToken.trim();
+    if (!token || pending) return;
     setPending(true);
     setError('');
     setNotice('');
     try {
       if (accept) {
-        const res = await groupsClient.acceptInvitation({ token: inviteToken.trim() }, { headers: authHeaders });
+        const res = await groupsClient.acceptInvitation({ token }, { headers: authHeaders });
         onSelectGroup(res.groupId, '');
         setNotice('Joined group.');
         await loadGroups(res.groupId);
       } else {
-        await groupsClient.declineInvitation({ token: inviteToken.trim() }, { headers: authHeaders });
+        await groupsClient.declineInvitation({ token }, { headers: authHeaders });
         setNotice('Invitation declined.');
       }
       setInviteToken('');
@@ -345,11 +346,11 @@ export function GroupsScreen({
       {action === 'join' && <View style={styles.card}>
         <Text style={styles.cardTitle}>Join or decline an invitation</Text>
         <TextInput
-          accessibilityLabel="Invitation token"
+          accessibilityLabel="Invitation link or code"
           style={styles.input}
           value={inviteToken}
           onChangeText={setInviteToken}
-          placeholder="Paste invite token"
+          placeholder="Paste invite link or code"
           placeholderTextColor={mobileColors.secondary}
           autoCapitalize="none"
         />
@@ -442,7 +443,12 @@ export function GroupsScreen({
               </Pressable>
               {generatedToken ? (
                 <View style={styles.tokenBox}>
-                  <Text selectable style={styles.tokenText}>{generatedToken}</Text>
+                  <Pressable accessibilityRole="button" onPress={() =>
+                    void Share.share({ message: groupInviteLink('circleup://join', generatedToken) })
+                      .catch(() => setError('Unable to share the invite link. Try again.'))
+                  }>
+                    <Text style={styles.tokenText}>Share invite link</Text>
+                  </Pressable>
                 </View>
               ) : null}
               <View style={styles.row}>

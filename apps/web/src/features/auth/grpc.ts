@@ -11,9 +11,40 @@ import { RulesService } from '@circleup/generated/web/rules/v1/rules_pb';
 import { LocationService } from '@circleup/generated/web/location/v1/location_pb';
 import { CallsService } from '@circleup/generated/web/calls/v1/calls_pb';
 import { GuardianService } from '@circleup/generated/web/guardian/v1/guardian_pb';
+import { MediaService } from '@circleup/generated/web/media/v1/media_pb';
+
+function isLocalHost(host: string): boolean {
+  return (
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    /^192\.168\.\d+\.\d+$/.test(host) ||
+    /^10\.\d+\.\d+\.\d+$/.test(host) ||
+    /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host)
+  );
+}
+
+function resolveGrpcBaseUrl(): string {
+  const configured = process.env.NEXT_PUBLIC_GRPC_URL ?? 'http://localhost:3000';
+  if (typeof window === 'undefined') return configured;
+  try {
+    const target = new URL(configured);
+    const pageHost = window.location.hostname;
+    // Keep browser requests same-site on local/LAN dev so SameSite=Lax auth cookies are sent
+    // whether the app is opened via localhost or the machine's LAN IP.
+    if (pageHost && target.hostname !== pageHost && isLocalHost(target.hostname) && isLocalHost(pageHost)) {
+      target.hostname = pageHost;
+      return target.origin;
+    }
+    return configured;
+  } catch {
+    return configured;
+  }
+}
+
+export const gatewayBaseUrl = resolveGrpcBaseUrl();
 
 export const transport = createGrpcWebTransport({
-  baseUrl: process.env.NEXT_PUBLIC_GRPC_URL ?? 'http://localhost:3000',
+  baseUrl: gatewayBaseUrl,
   fetch: (input, init) => globalThis.fetch(input, { ...init, credentials: 'include' }),
 });
 export const identityClient = createClient(IdentityService, transport);
@@ -27,3 +58,4 @@ export const rulesClient = createClient(RulesService, transport);
 export const locationClient = createClient(LocationService, transport);
 export const callsClient = createClient(CallsService, transport);
 export const guardianClient = createClient(GuardianService, transport);
+export const mediaClient = createClient(MediaService, transport);

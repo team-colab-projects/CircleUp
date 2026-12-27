@@ -1,5 +1,6 @@
 import Feather from '@expo/vector-icons/Feather';
-import { useState } from 'react';
+import { groupInviteToken } from '@circleup/circles';
+import { useEffect, useState } from 'react';
 import {
   Modal,
   Pressable,
@@ -17,11 +18,13 @@ type Mode = 'choose' | 'create' | 'join';
 
 export function CreateJoinGroupModal({
   visible,
+  linkedToken,
   accessToken,
   onClose,
   onSuccess,
 }: {
   visible: boolean;
+  linkedToken?: string;
   accessToken: string;
   onClose: () => void;
   onSuccess: (groupId: string, groupName: string) => void | Promise<void>;
@@ -32,6 +35,14 @@ export function CreateJoinGroupModal({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const keyboardOffset = useKeyboardOffset(20);
+
+  useEffect(() => {
+    if (visible && linkedToken) {
+      setMode('join');
+      setInviteToken(linkedToken);
+      setError('');
+    }
+  }, [visible, linkedToken]);
 
   function resetAndClose() {
     setMode('choose');
@@ -64,7 +75,7 @@ export function CreateJoinGroupModal({
   }
 
   async function handleJoin() {
-    const token = inviteToken.trim();
+    const token = groupInviteToken(inviteToken) ?? inviteToken.trim();
     if (!token || busy) return;
     setBusy(true);
     setError('');
@@ -78,7 +89,7 @@ export function CreateJoinGroupModal({
       await onSuccess(res.groupId, '');
       onClose();
     } catch (reason) {
-      setError(ConnectError.from(reason).rawMessage || 'Invalid or expired invite token.');
+      setError(ConnectError.from(reason).rawMessage || 'Invalid or expired invite link.');
     } finally {
       setBusy(false);
     }
@@ -167,7 +178,7 @@ export function CreateJoinGroupModal({
                 <View style={{ flex: 1, minWidth: 0 }}>
                   <Text style={s.optionTitle}>Join a Group</Text>
                   <Text style={s.optionSub}>
-                    Enter an invite token from a friend
+                    Open an invite link or enter a code
                   </Text>
                 </View>
                 <Feather name="chevron-right" size={18} color={mobileColors.secondary} />
@@ -202,18 +213,22 @@ export function CreateJoinGroupModal({
             </View>
           ) : (
             <View style={s.form}>
-              <Text style={s.label}>INVITE TOKEN</Text>
-              <TextInput
-                accessibilityLabel="Invite token"
-                style={s.input}
-                placeholder="Paste invite token"
-                placeholderTextColor={mobileColors.secondary}
-                autoCapitalize="none"
-                autoCorrect={false}
-                value={inviteToken}
-                onChangeText={setInviteToken}
-                autoFocus
-              />
+              {!linkedToken && (
+                <>
+                  <Text style={s.label}>INVITE LINK OR CODE</Text>
+                  <TextInput
+                    accessibilityLabel="Invite link or code"
+                    style={s.input}
+                    placeholder="Paste invite link or code"
+                    placeholderTextColor={mobileColors.secondary}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    value={inviteToken}
+                    onChangeText={setInviteToken}
+                    autoFocus
+                  />
+                </>
+              )}
               <Pressable
                 accessibilityRole="button"
                 disabled={busy || !inviteToken.trim()}

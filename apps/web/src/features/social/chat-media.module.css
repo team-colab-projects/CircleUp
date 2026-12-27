@@ -1,0 +1,199 @@
+.inlineMediaWrap {
+  display: grid;
+  gap: 4px;
+  max-width: min(100%, 300px);
+  margin-top: 6px;
+}
+.photoButton {
+  display: block;
+  width: min(100%, 280px);
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--bg-input);
+  cursor: zoom-in;
+}
+.photoButton:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.photoThumb {
+  display: block;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  object-fit: cover;
+  background: var(--bg-input);
+}
+.photoSkeleton {
+  width: min(100%, 280px);
+  aspect-ratio: 4 / 3;
+  border-radius: 10px;
+  background: var(--bg-input);
+  display: grid;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+.retryLink {
+  align-self: start;
+  padding: 4px 10px;
+  border: 1px solid var(--divider);
+  border-radius: 6px;
+  background: var(--bg-input);
+  color: var(--focus);
+  font-size: 12px;
+  cursor: pointer;
+}
+.viewerDialog {
+  width: min(92vw, 980px);
+  max-height: 92dvh;
+  padding: 0;
+  border: 1px solid var(--divider);
+  border-radius: 12px;
+  background: var(--bg-dock);
+  color: var(--ink);
+  overflow: hidden;
+}
+.viewerDialog::backdrop {
+  background: rgba(0, 0, 0, 0.8);
+}
+.viewerHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--divider);
+  background: var(--bg-rail);
+}
+.viewerHeader strong {
+  font-size: 14px;
+}
+.viewerBody {
+  display: grid;
+  place-items: center;
+  padding: 12px;
+  max-height: calc(92dvh - 54px);
+  overflow: auto;
+}
+.viewerImg {
+  max-width: 100%;
+  max-height: calc(92dvh - 82px);
+  object-fit: contain;
+  border-radius: 6px;
+}
+/* Draft attachment bar above composer */
+.draftBar {
+  max-width: 880px;
+  margin: 0 auto 6px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: var(--bg-rail);
+  border: 1px solid var(--divider);
+}
+.draftThumb {
+  width: 56px;
+  height: 56px;
+  flex: none;
+  border-radius: 8px;
+  object-fit: cover;
+  background: var(--bg-input);
+}
+.draftMeta {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.draftMeta strong {
+  font-size: 13px;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.draftMeta small {
+  font-size: 11px;
+  color: var(--muted);
+}
+.draftActions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+}
+.draftRetry {
+  border: 0;
+  border-radius: 6px;
+  padding: 5px 10px;
+  background: var(--accent);
+  color: var(--accent-ink);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.draftRemove {
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 6px;
+  background: var(--bg-input);
+  color: var(--ink-secondary);
+  font-size: 14px;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+.draftRemove:hover:not(:disabled) {
+  background: var(--bg-selected);
+  color: var(--ink);
+}
+
+/* Composer buttons */
+.attachBtn {
+  flex: none;
+  min-height: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bg-hover);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 9px;
+}
+.attachBtn {
+  width: 36px;
+  padding: 0;
+  font-size: 18px;
+  line-height: 1;
+}
+.attachBtn:hover:not(:disabled) {
+  background: var(--bg-selected);
+  color: var(--ink);
+}
+.attachBtn:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.viewerCloseBtn {
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--ink-secondary);
+  cursor: pointer;
+  font-size: 15px;
+}
+.viewerCloseBtn:hover {
+  background: var(--bg-selected);
+  color: var(--ink);
+}

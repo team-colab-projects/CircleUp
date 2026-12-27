@@ -1,6 +1,6 @@
-import { Circles, type Kit } from '@circleup/circles';
-import { Alert, View, Text, TextInput, Pressable, Image } from 'react-native';
-import * as Picker from 'expo-image-picker';
+import { Circles, type ActivitySection, type Kit } from '@circleup/circles';
+import { Alert, Image, Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { pickMedia } from './pick-media';
 import { randomUUID } from 'expo-crypto';
 import { transport } from '../auth/grpc';
 import { mobileColors } from '../mobile-styles';
@@ -82,17 +82,17 @@ const ui: Kit = {
     </View>
   ),
   Box: ({ kind, children }) => {
-    const row = ['row', 'bar', 'entry', 'between', 'gallery'].includes(
+    const row = ['row', 'bar', 'entry', 'between', 'gallery', 'eventFilters', 'eventFooter'].includes(
       kind || '',
     );
-    const card = kind === 'card' || kind === 'list';
+    const card = kind === 'card' || kind === 'list' || kind === 'eventCard';
     return (
       <View
         style={{
           flexDirection: row ? 'row' : 'column',
           alignItems: row ? 'center' : 'stretch',
           flexWrap:
-            kind === 'row' || kind === 'between' || kind === 'gallery'
+            kind === 'row' || kind === 'between' || kind === 'gallery' || kind === 'eventFilters' || kind === 'eventFooter'
               ? 'wrap'
               : 'nowrap',
           justifyContent: kind === 'between' ? 'space-between' : undefined,
@@ -107,10 +107,12 @@ const ui: Kit = {
           flex: kind === 'body' ? 1 : undefined,
           flexShrink: kind === 'entry' ? 1 : 0,
           padding: card ? 15 : 0,
+          paddingTop: kind === 'eventFooter' ? 12 : card ? 15 : 0,
+          borderTopWidth: kind === 'eventFooter' ? 1 : card ? 1 : 0,
           borderRadius: card ? 14 : 0,
           backgroundColor: card ? mobileColors.surface : 'transparent',
           borderWidth: card ? 1 : 0,
-          borderColor: card ? mobileColors.divider : 'transparent',
+          borderColor: card || kind === 'eventFooter' ? mobileColors.divider : 'transparent',
           borderBottomWidth: kind === 'bar' ? 1 : card ? 1 : 0,
           borderBottomColor: mobileColors.divider,
         }}
@@ -227,7 +229,23 @@ const ui: Kit = {
       )}
     </View>
   ),
-  Photo: ({ label, url, on, full }) => (
+  Photo: ({ label, url, on, full, contentType }) => contentType?.startsWith('video/') && full ? (
+    <View style={{ gap: 10 }}>
+      <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}
+        onPress={() => void Linking.openURL(url).catch(() => Alert.alert('Unable to open video', 'Refresh the album and try again.'))}>
+        <Text style={{ color: mobileColors.link }}>Open video in browser</Text>
+      </Pressable>
+      <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }} onPress={on}>
+        <Text style={{ color: mobileColors.ink }}>Close preview</Text>
+      </Pressable>
+    </View>
+  ) : contentType?.startsWith('video/') ? (
+    <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={on}
+      style={{ width: '32.4%', aspectRatio: 1,
+        alignItems: 'center', justifyContent: 'center', backgroundColor: mobileColors.input, borderRadius: 8 }}>
+      <Text style={{ color: mobileColors.link }}>Video</Text>
+    </Pressable>
+  ) : (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
@@ -269,42 +287,17 @@ const ui: Kit = {
         { cancelable: true, onDismiss: () => resolve(false) },
       ),
     ),
-  async pick(camera) {
-    if (camera && !(await Picker.requestCameraPermissionsAsync()).granted)
-      throw Error('Allow camera access or choose an existing photo or video.');
-    const r = await (
-      camera ? Picker.launchCameraAsync : Picker.launchImageLibraryAsync
-    )({ mediaTypes: ['images', 'videos'], quality: 0.92 });
-    if (r.canceled) return;
-    const asset = r.assets[0]!;
-    const body = await (await fetch(asset.uri)).blob();
-    const isVideo = asset.type === 'video';
-    const rawMime = asset.mimeType || body.type || (isVideo ? 'video/mp4' : 'image/jpeg');
-    const mime = rawMime === 'image/jpg' ? 'image/jpeg' : rawMime;
-    return {
-      name: asset.fileName || (isVideo ? 'video.mp4' : 'photo.jpg'),
-      size: body.size,
-      mime,
-      async put(url) {
-        // Rewrite localhost/127.0.0.1 presigned URL to the gateway LAN IP so physical phones can reach Floci.
-        const grpcUrl = process.env.EXPO_PUBLIC_GRPC_URL?.trim() ?? '';
-        const host = grpcUrl.match(/^https?:\/\/([^/:]+)/i)?.[1];
-        const targetUrl =
-          host && /^http:\/\/(localhost|127\.0\.0\.1)(?::|\/|$)/i.test(url)
-            ? url.replace(/^(http:\/\/)(localhost|127\.0\.0\.1)/i, `$1${host}`)
-            : url;
-        const result = await fetch(targetUrl, {
-          method: 'PUT',
-          body,
-          headers: { 'Content-Type': mime },
-        });
-        if (!result.ok) throw Error('Upload failed. Please retry.');
-      },
-    };
-  },
+  pick: pickMedia,
 };
-export function GroupActivity({ token, groupId, section }: { token: string; groupId?: string; section?: import('@circleup/circles').ActivitySection }) {
+export function GroupActivity({ token, groupId, section, onSectionChange, onEventCall }: {
+  token: string;
+  groupId?: string;
+  section?: ActivitySection;
+  onSectionChange?: (section: ActivitySection) => void;
+  onEventCall?: (callId: string) => void;
+}) {
   return (
-    <Circles key={groupId} transport={transport} token={token} ui={ui} uuid={randomUUID} groupId={groupId} section={section} />
+    <Circles key={groupId} transport={transport} token={token} ui={ui} uuid={randomUUID} groupId={groupId}
+      section={section} onSectionChange={onSectionChange} onEventCall={onEventCall} />
   );
 }

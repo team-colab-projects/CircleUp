@@ -7,11 +7,13 @@ import {
   useConnectionState,
   useLocalParticipant,
   useParticipants,
+  useSpeakingParticipants,
   useTracks,
 } from '@livekit/react-native';
 import { ConnectionState, Track } from 'livekit-client';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  useWindowDimensions,
   Linking,
   PermissionsAndroid,
   Platform,
@@ -31,7 +33,7 @@ import {
   type LiveKitConnection,
 } from '@circleup/generated/web/calls/v1/calls_pb';
 import { callsClient, groupsClient } from '../auth/grpc';
-import { DiscordAvatar, DiscordIconButton } from '../../components/discord-ui';
+import { avatarColorFor, DiscordAvatar, DiscordIconButton } from '../../components/discord-ui';
 import { mobileColors, sharedStyles as styles } from '../mobile-styles';
 
 const audioCapture = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
@@ -100,7 +102,7 @@ function LiveKitStageContent({
   onToggleCam,
   onToggleSpeaker,
   onHangUp,
-  onEndCall,
+  navigationButton,
   onRetryMic,
   onLiveMembersChange,
   permissionDenied,
@@ -124,7 +126,7 @@ function LiveKitStageContent({
   onToggleCam: () => Promise<boolean>;
   onToggleSpeaker: () => void;
   onHangUp: () => void;
-  onEndCall?: () => void;
+  navigationButton?: React.ReactNode;
   onRetryMic?: () => void;
   onLiveMembersChange?: (members: MobileVoiceMember[]) => void;
   permissionDenied: boolean;
@@ -180,12 +182,11 @@ function LiveKitStageContent({
         name: string;
         isSelf: boolean;
         trackRef?: ReturnType<typeof useTracks>[number];
-        speaking: boolean;
       }
     >();
 
     for (const p of fallbackParticipants) {
-      byId.set(p.id, { id: p.id, name: p.name, isSelf: p.isSelf, speaking: false });
+      byId.set(p.id, { id: p.id, name: p.name, isSelf: p.isSelf });
     }
 
     for (const ref of cameraTracks) {
@@ -203,7 +204,6 @@ function LiveKitStageContent({
         name,
         isSelf,
         trackRef: hasVideo ? ref : undefined,
-        speaking: ref.participant.isSpeaking,
       });
     }
 
@@ -213,17 +213,15 @@ function LiveKitStageContent({
         id: currentUserId || 'self',
         name: (currentUserId && memberNames[currentUserId]) || 'You',
         isSelf: true,
-        speaking: false,
       });
     }
     return list;
   }, [cameraTracks, currentUserId, fallbackParticipants, memberNames]);
 
-  const columns = split
-    ? Math.max(1, tiles.length)
-    : tiles.length <= 4
-      ? Math.min(2, tiles.length || 1)
-      : Math.ceil(tiles.length / 2);
+  const speakers = useSpeakingParticipants();
+  const { width, height } = useWindowDimensions();
+  const portraitPair = !split && height > width && tiles.length === 2;
+  const columns = split ? tiles.length : portraitPair ? 1 : width >= 700 ? 3 : 2;
   const rows = Array.from(
     { length: Math.ceil(tiles.length / columns) },
     (_, idx) => tiles.slice(idx * columns, (idx + 1) * columns),
@@ -286,17 +284,6 @@ function LiveKitStageContent({
         <Feather name="phone-off" size={20} color="#FFFFFF" />
       </Pressable>
 
-      {!isGroupVoice && onEndCall ? (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="End call"
-          disabled={pending}
-          style={cs.roundBtn}
-          onPress={onEndCall}
-        >
-          <Feather name="phone-missed" size={19} color={mobileColors.danger} accessible={false} />
-        </Pressable>
-      ) : null}
     </View>
   );
 
@@ -313,13 +300,7 @@ function LiveKitStageContent({
   return (
     <View style={cs.stage}>
       <View style={cs.callTop}>
-        {onSplitChange ? (
-          <DiscordIconButton
-            name={split ? 'maximize-2' : 'chevron-down'}
-            label={split ? 'Full call' : 'Call with chat'}
-            onPress={() => onSplitChange(!split)}
-          />
-        ) : null}
+        {navigationButton}
         <View style={cs.callHeading}>
           <Text style={cs.callTitle} numberOfLines={1}>
             {groupName || `${typeLabel(callType)} call`}
@@ -329,6 +310,13 @@ function LiveKitStageContent({
             <Text style={cs.timer}>{statusLabel}</Text>
           </View>
         </View>
+        {onSplitChange && (
+          <DiscordIconButton
+            name={split ? 'maximize-2' : 'message-circle'}
+            label={split ? 'Full call' : 'Open chat'}
+            onPress={() => onSplitChange(!split)}
+          />
+        )}
       </View>
 
       {error ? (
@@ -351,15 +339,16 @@ function LiveKitStageContent({
         </View>
       ) : null}
 
-      <View style={cs.tileGrid}>
+      <ScrollView horizontal={split} style={cs.gridViewport} contentContainerStyle={cs.tileGrid}>
         {rows.map((row, rIdx) => (
-          <View key={rIdx} style={cs.tileRow}>
+          <View key={rIdx} style={[cs.tileRow, split && cs.compactRow]}>
             {row.map(tile => (
-              <View key={tile.id} style={cs.tileSlot}>
+              <View key={tile.id} style={[cs.tileSlot, split && cs.compactTile]}>
                 <View
                   style={[
                     cs.tile,
-                    (tile.speaking || (!muted && tile.isSelf)) && cs.tileActive,
+                    !tile.trackRef && { backgroundColor: avatarColorFor(tile.name) + '38' },
+                    speakers.some(speaker => speaker.identity === tile.id) && cs.tileActive,
                   ]}
                 >
                   {tile.trackRef && isTrackReference(tile.trackRef) ? (
@@ -372,14 +361,13 @@ function LiveKitStageContent({
                   ) : (
                     <DiscordAvatar
                       name={tile.name}
-                      size={split ? 34 : 56}
-                      color={mobileColors.selected}
+                      size={split ? 32 : tiles.length <= 2 && height > width ? 88 : 52}
                     />
                   )}
-                  <View style={cs.tileNamePill}>
+                  <View style={[cs.tileNamePill, split && cs.compactName]}>
                     <Text style={cs.tileNameText} numberOfLines={1}>
                       {tile.name}
-                      {tile.isSelf ? ' (you)' : ''}
+                      {tile.isSelf && tile.name !== 'You' ? ' (you)' : ''}
                     </Text>
                   </View>
                 </View>
@@ -387,28 +375,13 @@ function LiveKitStageContent({
             ))}
           </View>
         ))}
-      </View>
-
-      {split ? (
-        <View style={cs.splitControls}>{controlButtons}</View>
-      ) : (
-        <View style={cs.bottomSheet}>
-          <View style={cs.sheetHandle} />
-          {controlButtons}
-          {onSplitChange ? (
-            <Pressable
-              accessibilityRole="button"
-              style={({ pressed }) => [cs.openChatPill, pressed && { opacity: 0.75 }]}
-              onPress={() => onSplitChange(true)}
-            >
-              <Text style={cs.openChatText}>Open Chat</Text>
-            </Pressable>
-          ) : null}
-        </View>
-      )}
+      </ScrollView>
+      <View style={split ? cs.splitControls : cs.bottomSheet}>{controlButtons}</View>
     </View>
   );
 }
+
+const noDismissals: readonly string[] = [];
 
 export function CallsScreen({
   accessToken,
@@ -422,6 +395,9 @@ export function CallsScreen({
   onActiveChange,
   onBusyChange,
   onIncomingCall,
+  dismissed = noDismissals,
+  onDismiss,
+  navigationButton,
   onLeaveToChat,
   onJoinErrorChange,
   onLiveMembersChange,
@@ -441,6 +417,9 @@ export function CallsScreen({
   onSplitChange?: (split: boolean) => void;
   onActiveChange?: (active: boolean) => void;
   onBusyChange?: (busy: boolean) => void;
+  dismissed?: readonly string[];
+  onDismiss?: (id: string) => void;
+  navigationButton?: React.ReactNode;
   onIncomingCall?: (call: MobileIncomingCall | undefined) => void;
   onLeaveToChat?: () => void;
   onJoinErrorChange?: (error: string) => void;
@@ -452,7 +431,6 @@ export function CallsScreen({
   onAutoJoinConsumed?: () => void;
 }) {
   const [calls, setCalls] = useState<CallSummary[]>([]);
-  const [dismissed, setDismissed] = useState<string[]>([]);
   const [activeCall, setActiveCall] = useState<ActiveCallView>();
   const activeCallId = activeCall?.callId;
   const [memberNames, setMemberNames] = useState<Record<string, string>>({});
@@ -826,6 +804,7 @@ export function CallsScreen({
         await callsClient.endCall({ callId: activeCall.callId }, { headers: authHeaders });
       } else {
         await callsClient.leaveCall({ callId: activeCall.callId }, { headers: authHeaders });
+        onDismiss?.(activeCall.callId);
       }
       setActiveCall(undefined);
       setLivekit(undefined);
@@ -897,6 +876,7 @@ export function CallsScreen({
           onToggleMic={handleToggleMic}
           onToggleCam={handleToggleCam}
           onToggleSpeaker={() => void handleToggleSpeaker()}
+          navigationButton={navigationButton}
           onHangUp={() => void handleLeave()}
           onRetryMic={() => void handleToggleMic()}
           onLiveMembersChange={!peerId ? onLiveMembersChange : undefined}
@@ -998,8 +978,7 @@ export function CallsScreen({
                     .catch(reason => setError(ConnectError.from(reason).rawMessage))
                     .finally(() => setPending(false));
                 } else {
-                  setDismissed(previous => [...previous, call.callId]);
-                  onIncomingCall?.(undefined);
+                  onDismiss?.(call.callId);
                 }
               }}
             >
@@ -1050,29 +1029,31 @@ const cs = StyleSheet.create({
   errorActions: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 6 },
   joiningCenter: { flex: 1, justifyContent: 'center', padding: 16, gap: 12 },
   leaveSeparator: { width: 1, height: 28, backgroundColor: mobileColors.divider, marginHorizontal: 4 },
+  gridViewport: { flex: 1 },
+  compactRow: { minHeight: 0 },
+  compactTile: { minWidth: 126 },
   tileGrid: {
-    flex: 1,
+    flexGrow: 1,
     minHeight: 0,
     paddingHorizontal: 10,
     paddingBottom: 10,
     gap: 8,
   },
-  tileRow: { flex: 1, minHeight: 0, flexDirection: 'row', gap: 8 },
+  tileRow: { flexGrow: 1, flexBasis: 'auto', minHeight: 144, flexDirection: 'row', gap: 8 },
   tileSlot: { flex: 1, minWidth: 0, minHeight: 0 },
   tile: {
     flex: 1,
     width: '100%',
     overflow: 'hidden',
     borderWidth: 2,
-    borderColor: mobileColors.divider,
-    borderRadius: 16,
+    borderColor: 'transparent',
+    borderRadius: 20,
     backgroundColor: mobileColors.surface,
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 8,
-    gap: 6,
   },
   tileActive: { borderColor: mobileColors.live },
+  compactName: { bottom: 2, left: 4, paddingVertical: 1 },
   tileNamePill: {
     position: 'absolute',
     left: 8,
@@ -1088,23 +1069,16 @@ const cs = StyleSheet.create({
     backgroundColor: mobileColors.surface,
     borderTopLeftRadius: 22,
     borderTopRightRadius: 22,
-    paddingTop: 10,
-    paddingBottom: 16,
-    paddingHorizontal: 16,
-    gap: 12,
+    paddingTop: 14,
+    paddingBottom: 22,
+    paddingHorizontal: 8,
     alignItems: 'center',
-  },
-  sheetHandle: {
-    width: 38,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: mobileColors.inputBorder,
   },
   controlsRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    gap: 14,
+    gap: 12,
   },
   splitControls: {
     flexDirection: 'row',
@@ -1129,15 +1103,6 @@ const cs = StyleSheet.create({
     justifyContent: 'center',
     alignItems: 'center',
   },
-  openChatPill: {
-    paddingHorizontal: 18,
-    minHeight: 36,
-    borderRadius: 18,
-    backgroundColor: mobileColors.input,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  openChatText: { color: mobileColors.body, fontSize: 13, fontWeight: '600' },
 
   lobby: { padding: 12, gap: 12 },
   title: { color: mobileColors.text, fontSize: 22, fontWeight: '700' },

@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react';
 import { allocate, format, minor } from './api';
 import { useAction, useCircle } from './ui';
-export function Expenses() {
+export function Expenses({ active = true }: { active?: boolean }) {
   const {
     ui,
     api,
@@ -75,12 +75,15 @@ export function Expenses() {
   }
   useEffect(() => {
     void run(refresh);
-    if (demo) return;
+  }, [demo, groupId, api]);
+
+  useEffect(() => {
+    if (demo || !active || pending) return;
     const timer = setInterval(() => {
       if (!paginated.current) void refresh().catch(() => {});
     }, 15_000);
     return () => clearInterval(timer);
-  }, [demo, groupId, api]);
+  }, [demo, groupId, api, active, pending]);
   let preview: bigint[] = [];
   try {
     preview = allocate(ids, values, mode, minor(amount)).preview;

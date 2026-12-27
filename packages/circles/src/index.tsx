@@ -7,7 +7,7 @@ import { Events } from './events';
 import { Photos } from './photos';
 import { Polls } from './polls';
 export { groupInviteLink, groupInviteToken } from './invite-link';
-export { useChat } from './chat';
+export { retainUnchangedMessages, useChat } from './chat';
 export { previewMessageBody } from './message-preview';
 export type { Kit } from './ui';
 const tabs = { Expenses, Events, Polls, Photos };
@@ -79,6 +79,17 @@ function Workspace({
     if (!silent) switchGroups(false);
     fill(rows);
   }
+  async function loadGroups() {
+    const rows: Group[] = [];
+    let cursor = '';
+    do {
+      const result = await api.groups.listMyGroups({ status: 1, page: { cursor, limit: 50 } }, api.read);
+      rows.push(...result.groups);
+      cursor = result.page?.nextCursor || '';
+    } while (cursor);
+    return rows;
+  }
+
   async function load() {
     if (demo) {
       const g = { groupId: 'demo', name: 'Weekend trip', myRole: 1 };
@@ -95,18 +106,11 @@ function Workspace({
     }
     select(undefined);
     show([]);
-    const account = await api.identity.getMe({}, api.read);
+    const [account, rows] = await Promise.all([
+      api.identity.getMe({}, api.read),
+      loadGroups(),
+    ]);
     identify(account.userId);
-    const rows: Group[] = [];
-    let cursor = '';
-    do {
-      const r = await api.groups.listMyGroups(
-        { status: 1, page: { cursor, limit: 50 } },
-        api.read,
-      );
-      rows.push(...r.groups);
-      cursor = r.page?.nextCursor || '';
-    } while (cursor);
     show(rows);
     const selected = groupId ? rows.find(row => row.groupId === groupId) : rows[0];
     if (selected) await choose(selected);
@@ -131,7 +135,11 @@ function Workspace({
     };
   }, [api, demo, group]);
   const [switching, switchGroups] = useState(false);
-  const [visited, visit] = useState(['Expenses']);
+  const activeSection = section ?? tab;
+  const [visited, visit] = useState(() => [activeSection]);
+  useEffect(() => {
+    visit(previous => previous.includes(activeSection) ? previous : [...previous, activeSection]);
+  }, [activeSection]);
   return (
     <>
       {(!groupId || demo) && (
@@ -201,10 +209,7 @@ function Workspace({
             planPollEvent: poll => {
               setPollEvent({ ...poll, groupId: group.groupId });
               if (onSectionChange) onSectionChange('Events');
-              else {
-                pick('Events');
-                visit(previous => previous.includes('Events') ? previous : [...previous, 'Events']);
-              }
+              else pick('Events');
             },
           }}
         >
@@ -215,17 +220,14 @@ function Workspace({
                 tab
                 label={x}
                 selected={tab === x}
-                on={() => {
-                  pick(x);
-                  if (!visited.includes(x)) visit([...visited, x]);
-                }}
+                on={() => pick(x)}
               />
             ))}
           </Box>}
           {Object.entries(tabs).map(([x, Panel]) =>
-            (section ? section === x : visited.includes(x)) ? (
-              <ui.Section key={x} visible={(section ?? tab) === x}>
-                <Panel />
+            (activeSection === x || visited.includes(x)) ? (
+              <ui.Section key={x} visible={activeSection === x}>
+                <Panel active={activeSection === x} />
               </ui.Section>
             ) : null,
           )}

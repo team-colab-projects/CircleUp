@@ -39,7 +39,7 @@ function draftFor(event?: Event): Draft {
   };
 }
 
-export function Events() {
+export function Events({ active = true }: { active?: boolean }) {
   const { ui, api, group, demo, pollEvent, clearPollEvent, onEventCall } = useCircle();
   const { Label, Box, Button, Field, DateBadge } = ui;
   const { run, pending, status } = useAction(ui);
@@ -89,12 +89,15 @@ export function Events() {
   useEffect(() => {
     const controller = new AbortController();
     void load('', controller.signal);
-    const timer = setInterval(() => setNow(Date.now()), 30000);
-    return () => {
-      controller.abort();
-      clearInterval(timer);
-    };
+    return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (!active) return;
+    setNow(Date.now());
+    const timer = setInterval(() => setNow(Date.now()), 30_000);
+    return () => clearInterval(timer);
+  }, [active]);
 
   useEffect(() => {
     if (pollEvent) setDraft({ ...draftFor(), title: pollEvent.title });

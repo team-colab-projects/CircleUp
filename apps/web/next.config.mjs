@@ -7,10 +7,6 @@ export default {
         source: '/api/v1/album-storage/:object*',
         destination: new URL('/api/v1/album-storage/:object*', gateway).href,
       },
-      {
-        source: '/api/v1/gifs/:path*',
-        destination: new URL('/api/v1/gifs/:path*', gateway).href,
-      },
     ];
   },
 };

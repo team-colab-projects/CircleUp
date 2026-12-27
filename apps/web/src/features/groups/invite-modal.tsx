@@ -1,5 +1,6 @@
 'use client';
 
+import { randomUuid } from '../../lib/random-uuid';
 import { groupInviteLink } from '@circleup/circles';
 import { useEffect, useRef, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
@@ -93,7 +94,7 @@ export function InviteModal({
     try {
       await groupsClient.sendDirectMessage({
         peerId: friend.userId,
-        messageId: crypto.randomUUID(),
+        messageId: randomUuid(),
         body: inviteText,
       });
       setSentIds(prev => ({ ...prev, [friend.userId]: true }));

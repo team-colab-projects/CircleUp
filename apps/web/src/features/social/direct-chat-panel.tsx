@@ -1,6 +1,8 @@
 'use client';
 
-import { groupInviteLink, groupInviteToken, previewMessageBody } from '@circleup/circles';
+import { randomUuid } from '../../lib/random-uuid';
+import { MessageActions } from './message-actions';
+import { groupInviteLink, groupInviteToken, previewMessageBody, retainUnchangedMessages } from '@circleup/circles';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
@@ -66,7 +68,7 @@ export function DirectChatPanel({
           before = res.messages[0].messageId;
         }
         if (signal?.aborted) return;
-        setMessages(all);
+        setMessages(previous => retainUnchangedMessages(previous, all));
         setMore(hasMore);
         setError('');
       } catch (reason) {
@@ -137,7 +139,7 @@ export function DirectChatPanel({
       return {
         file,
         previewUrl: URL.createObjectURL(file),
-        key: crypto.randomUUID(),
+        key: randomUuid(),
       };
     });
     composerRef.current?.focus();
@@ -205,7 +207,7 @@ export function DirectChatPanel({
 
       const replyTo = target?.message.messageId;
       if (!retryRef.current || retryRef.current.replyTo !== replyTo || retryRef.current.body !== body || retryRef.current.photoId !== photoId) {
-        retryRef.current = { id: crypto.randomUUID(), body, photoId, replyTo };
+        retryRef.current = { id: randomUuid(), body, photoId, replyTo };
       }
       await groupsClient.sendDirectMessage({
         peerId,
@@ -278,9 +280,15 @@ export function DirectChatPanel({
                   {curDate.toLocaleDateString([], { month: 'long', day: 'numeric', year: 'numeric' })}
                 </div>
               )}
-              <div
+              <MessageActions
                 className={chatStyles.message}
                 style={burst ? { paddingTop: 2, paddingBottom: 2 } : undefined}
+                disabled={busy}
+                onReply={() => beginAction('reply', m)}
+                onEdit={m.mine ? () => beginAction('edit', m) : undefined}
+                onDelete={m.canDelete ? () => {
+                  if (window.confirm('Delete this message for everyone?')) void deleteMessage(m.messageId);
+                } : undefined}
               >
                 {burst ? (
                   <div />
@@ -329,16 +337,8 @@ export function DirectChatPanel({
                     invite ? <a href={groupInviteLink('', invite)}>Join group from invite</a> : <p>{previewMessageBody(m.body)}</p>
                   ) : null}
                   {m.edited && <small>Edited</small>}
-                  <details className={chatStyles.actions}>
-                    <summary aria-label="Message options" style={{ cursor: 'pointer', width: 'fit-content' }}>•••</summary>
-                    <button type="button" disabled={busy} onClick={() => beginAction('reply', m)}>Reply</button>
-                    {m.mine && <button type="button" disabled={busy} onClick={() => beginAction('edit', m)}>Edit</button>}
-                    {m.canDelete && <button type="button" disabled={busy} onClick={() => {
-                      if (window.confirm('Delete this message?')) void deleteMessage(m.messageId);
-                    }}>Delete</button>}
-                  </details>
                 </div>
-              </div>
+              </MessageActions>
             </div>
           );
         })}
@@ -379,6 +379,15 @@ export function DirectChatPanel({
             </div>
           </div>
         )}
+        {target && (
+          <div className={chatStyles.context}>
+            <span>
+              {target.kind === 'edit' ? 'Editing message' : `Replying to ${target.message.author}`}
+              {' · '}{previewMessageBody(target.message.body)}
+            </span>
+            <button type="button" disabled={busy} onClick={() => { cancelAction(); composerRef.current?.focus(); }}>Cancel</button>
+          </div>
+        )}
         <form
           className={chatStyles.composer}
           onSubmit={e => {
@@ -403,12 +412,6 @@ export function DirectChatPanel({
           >
             +
           </button>
-          {target && (
-            <div>
-              {target.kind === 'edit' ? 'Editing message' : `Replying to ${target.message.author}`}
-              <button type="button" disabled={busy} onClick={cancelAction}>Cancel</button>
-            </div>
-          )}
           <textarea
             ref={composerRef}
             rows={1}

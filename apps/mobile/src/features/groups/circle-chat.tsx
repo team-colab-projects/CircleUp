@@ -1,10 +1,10 @@
+import { MessageActionSheet } from '../social/message-action-sheet';
 ﻿import Feather from '@expo/vector-icons/Feather';
 import { Image } from 'expo-image';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
-  Alert,
   FlatList,
   Keyboard,
   Modal,
@@ -225,22 +225,9 @@ export function CircleChat({
     setMenuMessage(m);
   }
 
-  function handleAction(action: 'reply' | 'edit' | 'delete') {
-    const m = menuMessage;
-    setMenuMessage(undefined);
-    if (!m) return;
-    if (action === 'reply') {
-      chat.start('reply', m);
-      requestAnimationFrame(() => input.current?.focus());
-    } else if (action === 'edit') {
-      chat.start('edit', m);
-      requestAnimationFrame(() => input.current?.focus());
-    } else if (action === 'delete') {
-      Alert.alert('Delete message?', m.body.slice(0, 100), [
-        { text: 'Cancel', style: 'cancel' },
-        { text: 'Delete', style: 'destructive', onPress: () => void chat.submit(m) },
-      ]);
-    }
+  function startMessageAction(kind: 'reply' | 'edit', message: ChatEntry) {
+    chat.start(kind, message);
+    input.current?.focus();
   }
 
   function renderMessageBody(m: ChatEntry) {
@@ -528,13 +515,13 @@ export function CircleChat({
             <Pressable
               accessibilityRole="button"
               onPress={() => void handlePickPhoto()}
-              style={({ pressed }) => [s.attachOption, pressed && s.sheetActionPressed]}
+              style={({ pressed }) => [s.attachOption, pressed && s.messagePressed]}
             >
               <View style={[s.attachIcon, { backgroundColor: c.primary }]}>
                 <Feather name="image" size={20} color="#FFFFFF" />
               </View>
               <View style={{ flex: 1 }}>
-                <Text style={s.sheetActionText}>Choose Photo</Text>
+                <Text style={s.attachOptionLabel}>Choose Photo</Text>
                 <Text style={s.edited}>Pick from your device gallery</Text>
               </View>
             </Pressable>
@@ -543,89 +530,18 @@ export function CircleChat({
         </Pressable>
       </Modal>
 
-
-      {/* Message Action Sheet */}
-      <Modal
-        visible={Boolean(menuMessage)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setMenuMessage(undefined)}
-      >
-        <Pressable style={s.sheetBackdrop} onPress={() => setMenuMessage(undefined)}>
-          <Pressable style={s.sheet} onPress={() => undefined}>
-            <View style={s.sheetHandle} />
-            {menuMessage ? (
-              <View style={s.sheetPreview}>
-                <DiscordAvatar name={menuMessage.author} size={32} />
-                <View style={{ flex: 1, minWidth: 0 }}>
-                  <Text style={s.sheetPreviewAuthor} numberOfLines={1}>
-                    {menuMessage.author}
-                  </Text>
-                  <Text style={s.sheetPreviewBody} numberOfLines={2}>
-                    {MEDIA_TOKEN_RE.test(menuMessage.body.trim())
-                      ? 'Photo'
-                      : previewMessageBody(menuMessage.body)}
-                  </Text>
-                </View>
-              </View>
-            ) : null}
-
-            <View style={s.sheetActions}>
-              {menuMessage && onPressProfile ? (
-                <Pressable
-                  accessibilityRole="button"
-                  onPress={() => {
-                    const m = menuMessage;
-                    setMenuMessage(undefined);
-                    onPressProfile({ userId: m.authorId, displayName: m.author, isMe: m.mine });
-                  }}
-                  style={({ pressed }) => [s.sheetAction, pressed && s.sheetActionPressed]}
-                >
-                  <Feather name="user" size={19} color={c.body} />
-                  <Text style={s.sheetActionText}>View profile</Text>
-                </Pressable>
-              ) : null}
-
-              <Pressable
-                accessibilityRole="button"
-                disabled={chat.busy}
-                onPress={() => handleAction('reply')}
-                style={({ pressed }) => [s.sheetAction, pressed && s.sheetActionPressed]}
-              >
-                <Feather name="corner-up-left" size={19} color={c.body} />
-                <Text style={s.sheetActionText}>Reply</Text>
-              </Pressable>
-
-              {menuMessage?.mine && !menuMessage.photoId &&
-              !MEDIA_TOKEN_RE.test(menuMessage.body.trim()) ? (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={chat.busy}
-                  onPress={() => handleAction('edit')}
-                  style={({ pressed }) => [s.sheetAction, pressed && s.sheetActionPressed]}
-                >
-                  <Feather name="edit-2" size={19} color={c.body} />
-                  <Text style={s.sheetActionText}>Edit message</Text>
-                </Pressable>
-              ) : null}
-
-              {menuMessage?.canDelete ? (
-                <Pressable
-                  accessibilityRole="button"
-                  disabled={chat.busy}
-                  onPress={() => handleAction('delete')}
-                  style={({ pressed }) => [s.sheetAction, pressed && s.sheetActionPressed]}
-                >
-                  <Feather name="trash-2" size={19} color={c.danger} />
-                  <Text style={[s.sheetActionText, { color: c.danger }]}>
-                    Delete message
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-          </Pressable>
-        </Pressable>
-      </Modal>
+      <MessageActionSheet
+        message={menuMessage}
+        disabled={chat.busy}
+        canEdit={menuMessage?.mine && !menuMessage.photoId && !MEDIA_TOKEN_RE.test(menuMessage.body.trim())}
+        onClose={() => setMenuMessage(undefined)}
+        onReply={message => startMessageAction('reply', message)}
+        onEdit={message => startMessageAction('edit', message)}
+        onDelete={message => void chat.submit(message)}
+        onProfile={onPressProfile ? message => onPressProfile({
+          userId: message.authorId, displayName: message.author, isMe: message.mine,
+        }) : undefined}
+      />
     </View>
   );
 }
@@ -820,6 +736,7 @@ const s = StyleSheet.create({
     borderWidth: 1,
     borderColor: c.divider,
   },
+  attachOptionLabel: { color: c.ink, fontSize: 15, fontWeight: '600' },
   attachIcon: {
     width: 42,
     height: 42,
@@ -827,26 +744,4 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  sheetPreview: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 10,
-    padding: 10,
-    borderRadius: 12,
-    backgroundColor: c.dock,
-  },
-  sheetPreviewAuthor: { color: c.ink, fontSize: 13, fontWeight: '700' },
-  sheetPreviewBody: { color: c.secondary, fontSize: 13, marginTop: 1 },
-  sheetActions: { backgroundColor: c.dock, borderRadius: 14, overflow: 'hidden' },
-  sheetAction: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    paddingHorizontal: 14,
-    minHeight: 50,
-    borderBottomWidth: 1,
-    borderColor: c.divider,
-  },
-  sheetActionPressed: { backgroundColor: c.hover },
-  sheetActionText: { color: c.ink, fontSize: 15, fontWeight: '600' },
 });

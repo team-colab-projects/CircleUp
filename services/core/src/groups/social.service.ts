@@ -2,6 +2,7 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { GrpcAppError, type ActorContext } from '@circleup/common';
 import { PrismaClient, Prisma } from '../../generated/prisma';
 import { parseUuid } from './groups.types';
+import { enqueueChatNotification } from './chat-notification-outbox';
 
 type Input = Record<string, unknown>;
 const DM_PAGE_SIZE = 50;
@@ -310,13 +311,16 @@ export class SocialService {
       })) {
         throw GrpcAppError.invalidArgument('The message you are replying to is unavailable.', actor.requestId);
       }
-      await tx.directMessage.createMany({
+      const inserted = await tx.directMessage.createMany({
         data: [{ id: messageId, pairKey: key, senderId: actor.userId, recipientId: peerId, body: body || 'Photo', photoId, replyTo }],
         skipDuplicates: true,
       });
       const saved = await tx.directMessage.findUnique({ where: { id: messageId } });
       if (saved?.pairKey !== key || saved.senderId !== actor.userId || (saved.photoId ?? undefined) !== photoId || (saved.replyTo ?? null) !== replyTo) {
         throw GrpcAppError.invalidArgument('Message ID unavailable.', actor.requestId);
+      }
+      if (inserted.count) {
+        await enqueueChatNotification(tx, { messageId, senderId: actor.userId, recipientIds: [peerId] }, actor);
       }
       return { messageId };
     });

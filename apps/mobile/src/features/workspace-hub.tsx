@@ -1,5 +1,5 @@
 import { Linking } from 'react-native';
-import { groupInviteToken } from '@circleup/circles';
+import { groupInviteToken, isRingingPush, type PushRoute } from '@circleup/circles';
 import Feather from '@expo/vector-icons/Feather';
 import * as ImagePicker from 'expo-image-picker';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -47,6 +47,7 @@ import { DirectCallLayer, type DirectCallTarget } from './calls/direct-call-laye
 import { CallStatus, CallType } from '@circleup/generated/web/calls/v1/calls_pb';
 import { IncomingCallModal } from './calls/incoming-call-modal';
 import { NotificationsScreen, type MobileTab } from './notifications/notifications-screen';
+import { enableMobilePush, useMobilePush } from './notifications/mobile-push';
 import { GuardianScreen } from './guardian/guardian-screen';
 import { AccountDetails } from './users/account-details';
 import { useEffectiveConfig } from './rules/config-polling';
@@ -125,8 +126,12 @@ export function WorkspaceHub({
   const [userName, setUserName] = useState('You');
   const [currentUserId, setCurrentUserId] = useState('');
   const [polledCall, setIncomingCall] = useState<MobileIncomingCall>();
+  const [pushCall, setPushCall] = useState<{ call: MobileIncomingCall; route: Extract<PushRoute, { kind: 'call' }> }>();
+  const [pushNotice, setPushNotice] = useState('');
+  const [enablingPush, setEnablingPush] = useState(false);
   const [dismissedCalls, setDismissedCalls] = useState<string[]>([]);
-  const incomingCall = polledCall && !dismissedCalls.includes(polledCall.callId) ? polledCall : undefined;
+  const offeredCall = pushCall?.call.peerId ? undefined : pushCall?.call ?? polledCall;
+  const incomingCall = offeredCall && !dismissedCalls.includes(offeredCall.callId) ? offeredCall : undefined;
   const dismissCall = useCallback((id: string) => {
     setDismissedCalls(previous => [...previous.slice(-31), id]);
     setIncomingCall(current => current?.callId === id ? undefined : current);
@@ -342,6 +347,82 @@ export function WorkspaceHub({
     },
     [setDrawer],
   );
+
+  async function openPush(route: PushRoute, foreground = false) {
+    const options = { headers: { Authorization: `Bearer ${accessToken}` } };
+    try {
+      setPushNotice('');
+      if (route.kind === 'direct') {
+        const { friends } = await groupsClient.listSocialOverview({}, options);
+        const friend = friends.find(item => item.userId === route.peerId);
+        if (!friend) throw new Error('Conversation unavailable.');
+        openDm(friend.userId, friend.displayName);
+      } else if (route.kind === 'group') {
+        const { group } = await groupsClient.getGroup({ groupId: route.groupId }, options);
+        if (!group) throw new Error('Conversation unavailable.');
+        selectGroup(group.groupId, group.name);
+        setMenuScope('group');
+        setTab('chat');
+        setDrawer(false);
+      } else {
+        if (!callsEnabled || callActive || directCall || dismissedCalls.includes(route.callId)) return;
+        const { call } = await callsClient.getCall({ callId: route.callId }, options);
+        if (!isRingingPush(call, route, currentUserId)) throw new Error('This call is no longer ringing.');
+        const friend = social.friends.find(item => item.userId === call.createdById);
+        setPushCall({ route, call: {
+          callId: call.callId, groupId: call.directRecipientId ? '' : call.groupId,
+          groupName: call.directRecipientId ? 'Direct message' : groups.find(group => group.groupId === call.groupId)?.name,
+          peerId: call.directRecipientId ? call.createdById : undefined,
+          callerLabel: friend?.displayName || 'CircleUp user', type: call.type,
+        } });
+      }
+    } catch {
+      if (!foreground) setPushNotice(route.kind === 'call' ? 'This call is no longer ringing.' : 'This conversation is unavailable.');
+    }
+  }
+
+  useMobilePush(currentUserId, accessToken, route => void openPush(route), route => {
+    if (route.kind === 'call') {
+      if (incomingCall?.callId === route.callId) return true;
+      if (!callsEnabled || callActive || directCall) return false;
+      void openPush(route, true);
+      return true;
+    }
+    if (drawerOpen || directCall) return false;
+    return route.kind === 'direct'
+      ? tab === 'dm' && activeDm?.peerId === route.peerId
+      : tab === 'chat' && selectedGroupId === route.groupId;
+  });
+
+  useEffect(() => {
+    if (!pushCall) return;
+    const timer = setTimeout(() => setPushCall(undefined), Math.max(0, pushCall.route.expiresAt * 1000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [pushCall]);
+
+  async function enablePush() {
+    setEnablingPush(true);
+    try {
+      await enableMobilePush(currentUserId, accessToken);
+      setPushNotice('Notifications are enabled on this device.');
+    } catch (error) {
+      setPushNotice(error instanceof Error ? error.message : 'Unable to enable notifications.');
+    } finally {
+      setEnablingPush(false);
+    }
+  }
+
+  async function confirmPushedCall(call: MobileIncomingCall) {
+    if (pushCall?.call.callId !== call.callId) return true;
+    const result = await callsClient.getCall({ callId: call.callId }, {
+      headers: { Authorization: `Bearer ${accessToken}` },
+    }).catch(() => undefined);
+    setPushCall(current => current?.call.callId === call.callId ? undefined : current);
+    if (isRingingPush(result?.call, pushCall.route, currentUserId)) return true;
+    dismissCall(call.callId);
+    setPushNotice('This call is no longer ringing.');
+    return false;
+  }
 
   async function submitFriendByEmail() {
     const email = friendEmail.trim();
@@ -1120,6 +1201,7 @@ export function WorkspaceHub({
         ) : null}
       </View>
 
+      {!!pushNotice && <Text accessibilityLiveRegion="polite" style={hubStyles.pushNotice}>{pushNotice}</Text>}
       {selectedGroupId ? (
         <View style={tab === 'calls' ? { flex: 1 } : { height: 0, width: 0, overflow: 'hidden' }}>
           <View style={callActive && callSplit && tab === 'calls' ? { height: 196 } : { flex: 1 }}>
@@ -1245,6 +1327,10 @@ export function WorkspaceHub({
                   setProfileCustom(nextCustom);
                 }}
               />
+              <Pressable accessibilityRole="button" disabled={!currentUserId || enablingPush}
+                style={sharedStyles.button} onPress={() => void enablePush()}>
+                <Text style={sharedStyles.buttonText}>{enablingPush ? 'Please wait…' : 'Enable notifications'}</Text>
+              </Pressable>
               <Pressable
                 accessibilityRole="button"
                 disabled={pending}
@@ -1271,7 +1357,8 @@ export function WorkspaceHub({
     <View style={[hubStyles.root, wide && hubStyles.rootWide]} {...swipe.panHandlers}>
       <IncomingCallModal
         call={directCall || callActive ? undefined : incomingCall}
-        onAccept={call => {
+        onAccept={async call => {
+          if (!await confirmPushedCall(call)) return;
           setSelectedGroupId(call.groupId);
           setCallGroupId(call.groupId);
           if (call.groupName) setSelectedGroupName(call.groupName);
@@ -1279,11 +1366,16 @@ export function WorkspaceHub({
           setIncomingCall(undefined);
           setTab('calls');
         }}
-        onDecline={call => dismissCall(call.callId)}
+        onDecline={call => {
+          dismissCall(call.callId);
+          setPushCall(undefined);
+        }}
       />
 
       <DirectCallLayer accessToken={accessToken} userId={currentUserId} friends={social.friends}
         enabled={callsEnabled} groupCallActive={callActive || Boolean(incomingCall)} target={directCall}
+        pushedIncoming={pushCall?.call.peerId ? pushCall.call : undefined}
+        onConfirm={confirmPushedCall}
         onOpen={call => {
           openDm(call.peerId, call.peerName);
           setDirectCall(call);
@@ -1794,6 +1886,7 @@ const hubStyles = StyleSheet.create({
   },
   headerTitle: { color: mobileColors.text, fontSize: 18, fontWeight: '700' },
   headerSubtitle: { color: mobileColors.secondary, fontSize: 12 },
+  pushNotice: { color: mobileColors.ink, paddingHorizontal: 16, paddingVertical: 8 },
   content: { flexGrow: 1, padding: 14, gap: 12 },
   signOutBtn: {
     minHeight: 48,

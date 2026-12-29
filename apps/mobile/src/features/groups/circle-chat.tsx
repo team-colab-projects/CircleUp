@@ -275,7 +275,7 @@ export function CircleChat({
               <Text style={s.emptySubtitle}>
                 {chat.problem
                   ? 'We will reconnect automatically when available.'
-                  : 'This is the start of your circle conversation. Say hello!'}
+                  : 'This is the beginning of the #chat channel.'}
               </Text>
             </>
           )}

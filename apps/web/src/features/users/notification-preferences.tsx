@@ -6,15 +6,31 @@ import { Channel, type NotificationPreference } from '@circleup/generated/web/no
 import { notificationsClient } from '../auth/grpc';
 import styles from './account-panel.module.css';
 import formStyles from '../auth/signup-form.module.css';
+import { enableWebPush } from '../notifications/web-push';
 
-const categories = ['safety', 'location', 'calls', 'events', 'expenses', 'media', 'groups', 'system'];
+const categories = ['safety', 'location', 'calls', 'messages', 'events', 'expenses', 'media', 'groups', 'system'];
 const channels = [[Channel.PUSH, 'Push'], [Channel.EMAIL, 'Email'], [Channel.SMS, 'SMS']] as const;
 
-export function NotificationPreferences() {
+export function NotificationPreferences({ userId }: { userId: string }) {
   const [preferences, setPreferences] = useState<NotificationPreference[]>();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [pushMessage, setPushMessage] = useState('');
+
+  async function enablePush() {
+    setPending(true);
+    setError('');
+    setPushMessage('');
+    try {
+      await enableWebPush(userId);
+      setPushMessage('Notifications are enabled on this browser.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to enable notifications.');
+    } finally {
+      setPending(false);
+    }
+  }
 
   useEffect(() => {
     const controller = new AbortController();
@@ -37,6 +53,10 @@ export function NotificationPreferences() {
   return <section className={`${styles.card} ${styles.preferences}`} aria-labelledby="notification-heading">
     <h2 id="notification-heading" className={styles.sectionHeading}>Notifications</h2>
     <p>Choose how you receive updates.</p>
+    <button type="button" className={formStyles.button} disabled={pending} onClick={() => void enablePush()}>
+      Enable notifications
+    </button>
+    {pushMessage && <p role="status">{pushMessage}</p>}
     {error && <p role="alert" className={formStyles.error}>{error}</p>}
     {!preferences ? (error ? <button className={formStyles.button} onClick={() => setAttempt(value => value + 1)}>Try again</button> : <p role="status">Loading preferences…</p>) : <table className={styles.preferenceTable}>
       <thead><tr><th scope="col">Category</th>{channels.map(([channel, label]) => <th key={channel} scope="col">{label}</th>)}</tr></thead>

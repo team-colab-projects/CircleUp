@@ -51,8 +51,14 @@ export const NOTIFICATION_TEMPLATES: Readonly<Record<string, NotificationTemplat
   'call.incoming': {
     key: 'call.incoming',
     category: 'calls',
-    title: 'Incoming group call',
-    body: 'A {{callType}} call is ringing in your group.',
+    title: 'Incoming call',
+    body: 'Open CircleUp to answer.',
+  },
+  'chat.message.saved': {
+    key: 'chat.message.saved',
+    category: 'messages',
+    title: 'New message',
+    body: 'Open CircleUp to read it.',
   },
   'call.started': {
     key: 'call.started',

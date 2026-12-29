@@ -40,9 +40,17 @@ import { useEffectiveConfig } from '../features/rules/config-polling';
 import { CallStatus, CallType } from '@circleup/generated/web/calls/v1/calls_pb';
 import { callsClient, groupsClient, identityClient, notificationsClient } from '../features/auth/grpc';
 import type { GroupSummary } from '@circleup/generated/web/groups/v1/groups_pb';
-import { groupInviteToken, previewMessageBody, type ActivitySection } from '@circleup/circles';
+import { groupInviteToken, isRingingPush, previewMessageBody, type ActivitySection, type PushRoute } from '@circleup/circles';
+import { useWebPush } from '../features/notifications/web-push';
 
-type WorkspaceView = NotificationTargetView | 'activity' | 'chat' | 'members' | 'dm';
+import {
+  clearWorkspaceState,
+  isGroupScopedView,
+  loadWorkspaceState,
+  saveWorkspaceState,
+  type SavedWorkspaceState,
+  type WorkspaceView,
+} from '../lib/workspace-state';
 
 const paths = {
   profile: 'M20 21v-2a5 5 0 0 0-5-5H9a5 5 0 0 0-5 5v2M16 7a4 4 0 1 1-8 0 4 4 0 1 1 8 0',
@@ -134,6 +142,9 @@ export function MemberWorkspace({
   const [view, setView] = useState<WorkspaceView>('messages');
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [selectedGroupName, setSelectedGroupName] = useState('');
+  const [workspaceRestored, setWorkspaceRestored] = useState(false);
+  const restoredRef = useRef<SavedWorkspaceState | undefined>(undefined);
+  const pushSelectedGroup = useRef(false);
   const [groups, setGroups] = useState<GroupSummary[]>([]);
   const [activitySection, setActivitySection] = useState<ActivitySection>('Events');
   const [search, setSearch] = useState('');
@@ -142,6 +153,8 @@ export function MemberWorkspace({
   const [currentUserId, setCurrentUserId] = useState('');
   const [unreadCount, setUnreadCount] = useState(0);
   const [incomingCall, setIncomingCall] = useState<IncomingCallEvent>();
+  const [pushCall, setPushCall] = useState<{ call: IncomingCallEvent; route: Extract<PushRoute, { kind: 'call' }> }>();
+  const [pushNotice, setPushNotice] = useState('');
   const [directCall, setDirectCall] = useState<{ peerId: string; peerName: string; type: CallType }>();
   const dismissedCall = useRef('');
   const [lastEventCallId, setLastEventCallId] = useState<string>();
@@ -155,6 +168,8 @@ export function MemberWorkspace({
   callFriends.current = social.friends;
   const hasFriends = social.friends.length > 0;
   const [activeDm, setActiveDm] = useState<{ peerId: string; peerName: string }>();
+  const activeDmRef = useRef(activeDm);
+  activeDmRef.current = activeDm;
   const [profileTarget, setProfileTarget] = useState<WebProfileTarget>();
   const [inviteOpen, setInviteOpen] = useState(false);
   const [linkedToken, setLinkedToken] = useState<string>();
@@ -268,6 +283,56 @@ export function MemberWorkspace({
     await voice.joinGroupVoice({ peerId: peer.peerId, groupName: peer.peerName, type, eventCallId: callId });
   }
 
+  async function openPush(route: PushRoute, foreground = false) {
+    try {
+      setPushNotice('');
+      if (route.kind === 'direct') {
+        const { friends } = await groupsClient.listSocialOverview({});
+        const friend = friends.find(item => item.userId === route.peerId);
+        if (!friend) throw new Error('Conversation unavailable.');
+        openDm(friend.userId, friend.displayName);
+      } else if (route.kind === 'group') {
+        const { group } = await groupsClient.getGroup({ groupId: route.groupId });
+        if (!group) throw new Error('Conversation unavailable.');
+        pushSelectedGroup.current = true;
+        selectGroup(group.groupId, group.name);
+        setMenuScope('group');
+        navigate('chat');
+      } else {
+        if (!callsEnabled || voice.activeCall || voice.connectionState === 'connecting' || dismissedCall.current === route.callId) return;
+        const { call } = await callsClient.getCall({ callId: route.callId });
+        if (!isRingingPush(call, route, currentUserId)) throw new Error('This call is no longer ringing.');
+        const friend = callFriends.current.find(item => item.userId === call.createdById);
+        setPushCall({ route, call: {
+          callId: call.callId, groupId: call.directRecipientId ? '' : call.groupId,
+          groupName: call.directRecipientId ? 'Direct message' : groups.find(group => group.groupId === call.groupId)?.name,
+          peerId: call.directRecipientId ? call.createdById : undefined,
+          callerLabel: friend?.displayName || 'CircleUp user', type: call.type,
+        } });
+      }
+    } catch {
+      if (!foreground) setPushNotice(route.kind === 'call' ? 'This call is no longer ringing.' : 'This conversation is unavailable.');
+    }
+  }
+
+  useWebPush(currentUserId, route => void openPush(route), route => {
+    if (route.kind === 'call') {
+      if (incomingCall?.callId === route.callId || pushCall?.call.callId === route.callId) return true;
+      if (!callsEnabled || voice.activeCall || voice.connectionState === 'connecting') return false;
+      void openPush(route, true);
+      return true;
+    }
+    return route.kind === 'direct'
+      ? view === 'dm' && activeDm?.peerId === route.peerId
+      : view === 'chat' && selectedGroupId === route.groupId;
+  });
+
+  useEffect(() => {
+    if (!pushCall) return;
+    const timer = setTimeout(() => setPushCall(undefined), Math.max(0, pushCall.route.expiresAt * 1000 - Date.now()));
+    return () => clearTimeout(timer);
+  }, [pushCall]);
+
   useEffect(() => {
     if (!callsEnabled || !currentUserId || !hasFriends || voice.activeCall || voice.connectionState === 'connecting') {
       setIncomingCall(undefined);
@@ -304,11 +369,22 @@ export function MemberWorkspace({
       const res = await groupsClient.listSocialOverview({}, { signal });
       if (!signal?.aborted) {
         setSocialError(false);
+        const nextFriends = [...res.friends];
         setSocial({
-          friends: [...res.friends],
+          friends: nextFriends,
           incoming: [...res.incoming],
           outgoing: [...res.outgoing],
         });
+        const currentDm = activeDmRef.current;
+        if (currentDm) {
+          const match = nextFriends.find(f => f.userId === currentDm.peerId);
+          if (!match) {
+            setActiveDm(undefined);
+            setView(prev => (prev === 'dm' ? 'messages' : prev));
+          } else if (match.displayName && match.displayName !== currentDm.peerName) {
+            setActiveDm({ peerId: currentDm.peerId, peerName: match.displayName });
+          }
+        }
       }
     } catch {
       if (!signal?.aborted) setSocialError(true);
@@ -329,11 +405,36 @@ export function MemberWorkspace({
   );
 
   useEffect(() => {
+    const saved = loadWorkspaceState();
+    restoredRef.current = saved;
+    if (saved) {
+      setMenuScope(saved.menuScope);
+      setView(saved.view);
+      setSelectedGroupId(saved.selectedGroupId);
+      setSelectedGroupName(saved.selectedGroupName);
+      setActivitySection(saved.activitySection);
+      setActiveDm(saved.activeDm);
+      setNavigationOpen(saved.navigationOpen);
+    }
+    setWorkspaceRestored(true);
+
     const controller = new AbortController();
     identityClient
       .getMe({}, { signal: controller.signal })
       .then(account => {
-        if (account.userId) setCurrentUserId(account.userId);
+        if (account.userId) {
+          if (saved?.userId && saved.userId !== account.userId) {
+            clearWorkspaceState();
+            restoredRef.current = undefined;
+            setMenuScope('home');
+            setView('messages');
+            setActiveDm(undefined);
+            setActivitySection('Events');
+            setSelectedGroupId('');
+            setSelectedGroupName('');
+          }
+          setCurrentUserId(account.userId);
+        }
         setProfileName(account.displayName || account.email);
       })
       .catch(() => undefined);
@@ -345,7 +446,25 @@ export function MemberWorkspace({
       .listMyGroups({ page: { limit: 50 } }, { signal: controller.signal })
       .then(res => {
         setGroups(res.groups);
-        if (!selectedGroupId && res.groups[0]) {
+        if (pushSelectedGroup.current) return;
+        const restoredGroupId = restoredRef.current?.selectedGroupId;
+        if (restoredGroupId) {
+          const match = res.groups.find(g => g.groupId === restoredGroupId);
+          if (match) {
+            selectGroup(match.groupId, match.name);
+            return;
+          }
+          if (res.groups[0]) {
+            selectGroup(res.groups[0].groupId, res.groups[0].name);
+            setView(prev => (isGroupScopedView(prev) ? 'chat' : prev));
+          } else {
+            selectGroup('', '');
+            setMenuScope('home');
+            setView(prev => (isGroupScopedView(prev) ? 'messages' : prev));
+          }
+          return;
+        }
+        if (res.groups[0]) {
           selectGroup(res.groups[0].groupId, res.groups[0].name);
         }
       })
@@ -358,6 +477,30 @@ export function MemberWorkspace({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!workspaceRestored) return;
+    saveWorkspaceState({
+      userId: currentUserId || restoredRef.current?.userId,
+      menuScope,
+      view,
+      selectedGroupId,
+      selectedGroupName,
+      activitySection,
+      activeDm,
+      navigationOpen,
+    });
+  }, [
+    workspaceRestored,
+    currentUserId,
+    menuScope,
+    view,
+    selectedGroupId,
+    selectedGroupName,
+    activitySection,
+    activeDm,
+    navigationOpen,
+  ]);
 
   async function submitFriendByEmail() {
     const trimmed = friendEmail.trim();
@@ -504,12 +647,23 @@ export function MemberWorkspace({
         ? activeGroup?.name || selectedGroupName
         : 'CircleUp';
 
+  const offeredCall = !voice.activeCall && voice.connectionState !== 'connecting' ? pushCall?.call ?? incomingCall : undefined;
   return (
     <div className={`${styles.messenger} ${navigationOpen ? styles.navigationOpen : ''}`}>
-      {incomingCall && (
+      {offeredCall && (
         <IncomingCallBanner
-          call={incomingCall}
-          onAccept={call => {
+          call={offeredCall}
+          onAccept={async call => {
+            if (pushCall?.call.callId === call.callId) {
+              const route = pushCall.route;
+              const result = await callsClient.getCall({ callId: call.callId }).catch(() => undefined);
+              setPushCall(undefined);
+              if (!isRingingPush(result?.call, route, currentUserId)) {
+                setIncomingCall(undefined);
+                setPushNotice('This call is no longer ringing.');
+                return;
+              }
+            }
             if (call.peerId) {
               dismissedCall.current = call.callId;
               setIncomingCall(undefined);
@@ -528,6 +682,7 @@ export function MemberWorkspace({
           onDecline={call => {
             dismissedCall.current = call.callId;
             setIncomingCall(undefined);
+            setPushCall(undefined);
             if (call.peerId) void callsClient.endCall({ callId: call.callId }).catch(() => undefined);
           }}
         />
@@ -1128,7 +1283,7 @@ export function MemberWorkspace({
 
       {/* Main Content Stage (clean header — no call or settings redirect buttons) */}
       <main className={styles.conversationStage}>
-        <header className={`${styles.conversationHeader} ${view === 'messages' ? styles.blankHeader : ''}`}>
+        <header className={`${styles.conversationHeader} ${view === 'messages' && !pushNotice ? styles.blankHeader : ''}`}>
           <button
             ref={navigationTrigger}
             type="button"
@@ -1189,6 +1344,7 @@ export function MemberWorkspace({
               )}
             </>
           )}
+          {pushNotice && <p role="status">{pushNotice}</p>}
         </header>
 
         <div className={styles.stageBody}>

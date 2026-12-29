@@ -55,9 +55,12 @@ export class DeviceTokensService implements OnModuleDestroy {
   }
 
   async registerDeviceToken(input: Record<string, unknown>, actor: ActorContext) {
+    if (input.expectedUserId !== undefined && input.expectedUserId !== actor.userId) {
+      throw GrpcAppError.permissionDenied('The signed-in account changed. Reload and try again.', actor.requestId);
+    }
     const rawToken = typeof input.token === 'string' ? input.token.trim() : '';
-    if (rawToken.length < 16 || rawToken.length > 4096 || /\s/.test(rawToken)) {
-      throw GrpcAppError.invalidArgument('Device token must be 16-4096 non-whitespace characters.', actor.requestId);
+    if (!/^[A-Za-z0-9_:-]{16,4096}$/.test(rawToken) || /^[a-f0-9]{64}$/i.test(rawToken)) {
+      throw GrpcAppError.invalidArgument('An FCM registration token is required.', actor.requestId);
     }
     const platform = parsePlatform(input.platform, actor.requestId);
 
@@ -119,13 +122,13 @@ export class DeviceTokensService implements OnModuleDestroy {
       return { revoked: false };
     }
 
-    await this.db.deviceToken.update({
-      where: { id: existing.id },
+    const result = await this.db.deviceToken.updateMany({
+      where: { id: existing.id, userId: actor.userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
 
     this.logger.log(JSON.stringify({ msg: 'device_token_revoked', deviceTokenId: existing.id, requestId: actor.requestId }));
-    return { revoked: true };
+    return { revoked: result.count > 0 };
   }
 
   async listDeviceTokens(actor: ActorContext) {
@@ -147,18 +150,4 @@ export class DeviceTokensService implements OnModuleDestroy {
     };
   }
 
-  async listActiveTokensForUser(userId: string): Promise<Array<{ id: string; token: string; platform: string }>> {
-    return this.db.deviceToken.findMany({
-      where: { userId, revokedAt: null },
-      select: { id: true, token: true, platform: true },
-    });
-  }
-
-  async revokeInvalidToken(token: string): Promise<void> {
-    await this.db.deviceToken.updateMany({
-      where: { token, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    this.logger.warn(JSON.stringify({ msg: 'device_token_auto_revoked', tokenPreview: maskDeviceToken(token) }));
-  }
 }

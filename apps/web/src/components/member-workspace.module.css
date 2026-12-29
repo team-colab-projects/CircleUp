@@ -541,7 +541,7 @@
   border-radius: 14px;
   background: var(--bg-rail);
   color: var(--ink);
-  box-shadow: 0 16px 54px #0007;
+  box-shadow: 0 12px 28px #00000073;
   overflow-y: auto;
 }
 .groupDialog::backdrop {
@@ -585,24 +585,6 @@
   font-size: 13px;
   margin: 0;
 }
-.greenAction {
-  min-height: 40px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--green);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.greenAction:disabled,
-.primaryAction:disabled,
-.secondaryAction:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-
 .conversationStage {
   min-width: 0;
   min-height: 0;
@@ -702,70 +684,6 @@
 .memberRowText small {
   font-size: 11px;
   color: var(--muted);
-}
-
-.workspaceEmpty {
-  display: grid;
-  justify-items: center;
-  align-content: center;
-  flex: 1;
-  gap: 8px;
-  padding: 24px;
-  text-align: center;
-}
-.workspaceEmpty h1 {
-  font-size: 23px;
-  letter-spacing: -0.02em;
-}
-.workspaceEmpty p {
-  max-width: 48ch;
-  color: var(--muted);
-}
-.emptyIcon {
-  display: grid;
-  place-items: center;
-  width: 58px;
-  height: 58px;
-  border-radius: 50%;
-  background: var(--bg-selected);
-  color: var(--accent);
-  margin-bottom: 6px;
-}
-.emptyActions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-.primaryAction {
-  min-height: 40px;
-  padding: 0 16px;
-  border: 0;
-  border-radius: 6px;
-  background: var(--accent);
-  color: var(--accent-ink);
-  font-size: 14px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.primaryAction:hover {
-  background: var(--blurple-hover);
-}
-.secondaryAction {
-  min-height: 40px;
-  padding: 0 16px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink-secondary);
-  font-size: 14px;
-  font-weight: 500;
-  cursor: pointer;
-}
-.secondaryAction:hover {
-  background: var(--bg-hover);
-  color: var(--ink);
 }
 
 .mobileBack,

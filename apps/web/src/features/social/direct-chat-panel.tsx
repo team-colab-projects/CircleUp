@@ -109,6 +109,13 @@ export function DirectChatPanel({
     };
   }, [attachment]);
 
+  useEffect(() => {
+    const node = composerRef.current;
+    if (!node) return;
+    node.style.height = 'auto';
+    node.style.height = `${node.scrollHeight}px`;
+  }, [draft, attachment]);
+
   function clearAttachment() {
     setAttachment(prev => {
       if (prev) URL.revokeObjectURL(prev.previewUrl);
@@ -268,6 +275,7 @@ export function DirectChatPanel({
             !oldDate || Number.isNaN(oldDate.valueOf()) || curDate.toDateString() !== oldDate.toDateString();
           const burst =
             !showDay &&
+            !m.replyTo &&
             Boolean(older) &&
             older!.authorId === m.authorId &&
             curDate.getTime() - oldDate!.getTime() < 5 * 60_000;
@@ -281,8 +289,7 @@ export function DirectChatPanel({
                 </div>
               )}
               <MessageActions
-                className={chatStyles.message}
-                style={burst ? { paddingTop: 2, paddingBottom: 2 } : undefined}
+                className={`${chatStyles.message} ${burst ? chatStyles.burst : ''}`}
                 disabled={busy}
                 onReply={() => beginAction('reply', m)}
                 onEdit={m.mine ? () => beginAction('edit', m) : undefined}
@@ -291,7 +298,9 @@ export function DirectChatPanel({
                 } : undefined}
               >
                 {burst ? (
-                  <div />
+                  <time className={chatStyles.gutterTime} dateTime={m.createdAt}>
+                    {curDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  </time>
                 ) : (
                   <button
                     type="button"
@@ -428,8 +437,17 @@ export function DirectChatPanel({
               }
             }}
           />
-          <button type="submit" disabled={!canSend} className={chatStyles.sendBtn}>
-            {uploading ? 'Sending…' : 'Send'}
+          <button
+            type="submit"
+            disabled={!canSend}
+            className={chatStyles.sendBtn}
+            aria-label="Send"
+            title={uploading ? 'Sending…' : 'Send'}
+          >
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m4 4 16 8-16 8 3-8-3-8Zm3 8h13" />
+            </svg>
           </button>
         </form>
       </div>

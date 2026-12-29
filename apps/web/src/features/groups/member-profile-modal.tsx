@@ -220,7 +220,7 @@ export function MemberProfileModal({
               void run(async () => {
                 const res = await groupsClient.sendFriendRequest({ userId: member.userId });
                 return res.status === 'accepted'
-                  ? 'You are now friends! Open DMs from Discover.'
+                  ? 'Friend request accepted. Added to Direct Messages.'
                   : 'Friend request sent!';
               })
             }

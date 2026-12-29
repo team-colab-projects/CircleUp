@@ -97,10 +97,10 @@ function createFakeLiveKit(webhookResult?: VerifiedWebhookEvent) {
 }
 
 function createFakeNotifications() {
-  const sent: Array<{ recipientUserId: string; callId: string }> = [];
+  const sent: Array<{ recipientUserId: string; callId: string; conversationId: string }> = [];
   const notifications: NotificationsCallsPort = {
-    async notifyIncomingCall(recipientUserId, callId) {
-      sent.push({ recipientUserId, callId });
+    async notifyIncomingCall(recipientUserId, callId, _actor, conversationId) {
+      sent.push({ recipientUserId, callId, conversationId });
     },
   };
   return { notifications, sent };
@@ -161,7 +161,7 @@ test('startCall rejects invalid call type and unauthenticated caller', async () 
 test('a direct call rings only its recipient and stays pending until they join', async () => {
   const { events, published } = createFakeEvents();
   const { livekit, createdRooms } = createFakeLiveKit();
-  const { notifications } = createFakeNotifications();
+  const { notifications, sent } = createFakeNotifications();
   const now = new Date();
   let room: Record<string, unknown>;
   const db = {
@@ -184,6 +184,7 @@ test('a direct call rings only its recipient and stays pending until they join',
   assert.equal(started.maxParticipants, 2);
   assert.equal(createdRooms[0].maxParticipants, 2);
   assert.deepEqual(published.map(event => [event.scope, event.targetId]), [['user', OTHER_USER_ID]]);
+  assert.deepEqual(sent, [{ recipientUserId: OTHER_USER_ID, callId: started.callId, conversationId: GROUP_ID }]);
 
   const join = { callId: started.callId };
   await assert.rejects(service.joinCall(join, actorMetadata(EVENT_ID)), error => rpcCode(error, status.PERMISSION_DENIED));
@@ -494,7 +495,7 @@ test('ringUsers dispatches user events and push notifications skipping the calle
     actorMetadata(USER_ID),
   );
   assert.equal(count, 1);
-  assert.deepEqual(sent, [{ recipientUserId: OTHER_USER_ID, callId: CALL_ID }]);
+  assert.deepEqual(sent, [{ recipientUserId: OTHER_USER_ID, callId: CALL_ID, conversationId: GROUP_ID }]);
   assert.equal(published[0].scope, 'user');
   assert.equal(published[0].targetId, OTHER_USER_ID);
 });

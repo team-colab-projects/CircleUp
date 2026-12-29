@@ -249,7 +249,7 @@ export function MemberProfileModal({
                       { headers },
                     );
                     return res.status === 'accepted'
-                      ? 'You are now friends! Open DMs from Discover.'
+                      ? 'Friend request accepted. Added to Direct Messages.'
                       : 'Friend request sent!';
                   })
                 }

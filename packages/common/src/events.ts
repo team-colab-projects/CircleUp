@@ -13,6 +13,12 @@ export interface EventPayloads {
   'event.created': { eventId: UUID; groupId: UUID };
   'event.cancelled': { eventId: UUID; groupId: UUID };
   'notification.requested': { userId: UUID; templateKey: string; deduplicationKey: string };
+  'chat.message.saved': {
+    messageId: UUID;
+    senderId: UUID;
+    groupId?: UUID;
+    recipientIds: UUID[];
+  };
 }
 
 export type DomainEventName = keyof EventPayloads;
@@ -53,6 +59,7 @@ export const EVENT_NAMES = [
   'event.created',
   'event.cancelled',
   'notification.requested',
+  'chat.message.saved',
 ] as const satisfies readonly DomainEventName[];
 
 const EVENT_NAME_SET = new Set<string>(EVENT_NAMES);
@@ -89,6 +96,7 @@ export const EVENT_ROUTING_TABLE: Readonly<Record<DomainEventName, readonly Serv
   'event.created': ['notifications'],
   'event.cancelled': ['notifications', 'calls'],
   'notification.requested': ['notifications'],
+  'chat.message.saved': ['notifications'],
 };
 
 export const EVENT_BUS_DEFAULT_PREFIX = 'circleup-events';
@@ -190,6 +198,12 @@ export function validateEventPayload<K extends DomainEventName>(
         return `deduplicationKey must be a non-empty string up to ${MAX_DEDUPLICATION_KEY_LENGTH} characters.`;
       }
       return null;
+    case 'chat.message.saved':
+      if (!isUuid(payload.messageId) || !isUuid(payload.senderId)) return 'Invalid chat message or sender ID.';
+      if (payload.groupId !== undefined && !isUuid(payload.groupId)) return 'Invalid group ID.';
+      if (!Array.isArray(payload.recipientIds) || !payload.recipientIds.every(isUuid) ||
+          (payload.groupId === undefined && payload.recipientIds.length !== 1)) return 'Invalid chat recipients.';
+      return null;
     default:
       return `Unsupported event name: ${String(name)}.`;
   }
@@ -242,6 +256,9 @@ function normalizePayload<K extends DomainEventName>(
   payload: EventPayloads[K],
 ): EventPayloads[K] {
   const record = { ...(payload as Record<string, unknown>) };
+  if (name === 'chat.message.saved' && Array.isArray(record.recipientIds)) {
+    record.recipientIds = record.recipientIds.map(id => isUuid(id) ? id.toLowerCase() : id);
+  }
   for (const [key, val] of Object.entries(record)) {
     if (typeof val === 'string' && isUuid(val)) {
       record[key] = val.toLowerCase();

@@ -9,11 +9,11 @@
   width: min(480px, 100%);
   background: var(--bg-rail);
   border: 1px solid var(--border);
-  border-radius: 20px;
+  border-radius: 8px;
   padding: clamp(20px, 6vw, 32px);
 }
 .panel h1 {
-  font-size: 28px;
+  font-size: 24px;
   text-align: left;
   margin: 24px 0 16px;
 }

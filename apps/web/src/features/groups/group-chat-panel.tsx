@@ -78,6 +78,12 @@ function Conversation({
     if (chat.target) composer.current?.focus();
   }, [chat.target]);
   useEffect(() => {
+    const node = composer.current;
+    if (!node) return;
+    node.style.height = 'auto';
+    node.style.height = `${node.scrollHeight}px`;
+  }, [chat.draft, attachment]);
+  useEffect(() => {
     return () => {
       if (attachment) URL.revokeObjectURL(attachment.previewUrl);
     };
@@ -186,7 +192,7 @@ function Conversation({
           <div className={styles.emptyState}>
             <span className={styles.emptyIcon}>#</span>
             <h2>Welcome to #{groupName}</h2>
-            <p>{chat.loading ? 'Loading messages…' : 'This is the start of your circle conversation. Say hello!'}</p>
+            <p>{chat.loading ? 'Loading messages…' : `This is the beginning of the #${groupName} channel.`}</p>
           </div>
         )}
         {chat.messages.map((m, idx) => {
@@ -212,17 +218,18 @@ function Conversation({
                 </div>
               )}
               <MessageActions
-                className={styles.message}
+                className={`${styles.message} ${burst ? styles.burst : ''}`}
                 disabled={busy}
                 onReply={() => { chat.start('reply', m); composer.current?.focus(); }}
                 onEdit={m.mine && !m.photoId ? () => { chat.start('edit', m); composer.current?.focus(); } : undefined}
                 onDelete={m.canDelete ? () => {
                   if (window.confirm('Delete this message for everyone?')) void chat.submit(m);
                 } : undefined}
-                style={burst ? { paddingTop: 2, paddingBottom: 2 } : undefined}
               >
                 {burst ? (
-                  <div />
+                  <time className={styles.gutterTime} dateTime={m.createdAt}>
+                    {curDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  </time>
                 ) : (
                   <button
                     type="button"
@@ -370,8 +377,19 @@ function Conversation({
               if (event.key === 'Escape' && chat.target && !busy) chat.cancel();
             }}
           />
-          <button type="submit" disabled={!canSend} className={styles.sendBtn}>
-            {uploading ? 'Sending…' : chat.target?.kind === 'edit' ? 'Save' : 'Send'}
+          <button
+            type="submit"
+            disabled={!canSend}
+            className={styles.sendBtn}
+            aria-label={chat.target?.kind === 'edit' ? 'Save' : 'Send'}
+            title={uploading ? 'Sending…' : chat.target?.kind === 'edit' ? 'Save' : 'Send'}
+          >
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              {chat.target?.kind === 'edit'
+                ? <path d="m5 12 5 5L20 7" />
+                : <path d="m4 4 16 8-16 8 3-8-3-8Zm3 8h13" />}
+            </svg>
           </button>
         </form>
       </div>

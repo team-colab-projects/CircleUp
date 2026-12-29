@@ -209,9 +209,12 @@ export class CallsService implements OnModuleDestroy {
         createdAt: call.createdAt.toISOString(),
       };
       if (directRecipientId) {
-        await this.events.publishUserEvent(directRecipientId, 'call:incoming', {
-          ...incoming, directRecipientId,
-        }, actor.requestId);
+        await Promise.all([
+          this.events.publishUserEvent(directRecipientId, 'call:incoming', {
+            ...incoming, directRecipientId,
+          }, actor.requestId),
+          this.notifications.notifyIncomingCall(directRecipientId, call.id, actor, groupId, call.createdAt),
+        ]);
       } else {
         await this.events.publishGroupEvent(groupId, 'call:incoming', {
           ...incoming, groupId, ...(eventId ? { eventId } : {}),
@@ -240,6 +243,7 @@ export class CallsService implements OnModuleDestroy {
     for (const userId of recipientUserIds) {
       if (!isUuid(userId) || userId.toLowerCase() === actor.userId) continue;
       const normalized = userId.toLowerCase();
+      if (call.directRecipientId && (normalized !== call.directRecipientId || call.status !== 'PENDING')) continue;
       await this.events.publishUserEvent(
         normalized,
         'call:incoming',
@@ -253,7 +257,8 @@ export class CallsService implements OnModuleDestroy {
         },
         actor.requestId,
       );
-      await this.notifications.notifyIncomingCall(normalized, call.id, actor);
+      await this.notifications.notifyIncomingCall(normalized, call.id, actor, call.groupId,
+        call.status === 'ACTIVE' ? new Date() : call.createdAt);
       notified++;
     }
     return notified;
@@ -268,6 +273,10 @@ export class CallsService implements OnModuleDestroy {
     if (!call) throwRpc(GrpcAppError.notFound('Call not found.', actor.requestId));
 
     await this.assertCallAccess(call, actor);
+    if (call.directRecipientId && call.status === 'PENDING' &&
+        now.getTime() - call.createdAt.getTime() >= ringTimeoutSeconds * 1000) {
+      throwRpc(GrpcAppError.failedPrecondition('This call is no longer ringing.', actor.requestId));
+    }
     if (call.status === 'ENDED' || call.status === 'CANCELLED') {
       throwRpc(GrpcAppError.failedPrecondition('This call has already ended.', actor.requestId));
     }
@@ -468,10 +477,12 @@ export class CallsService implements OnModuleDestroy {
     await this.assertCallAccess(call, actor);
     const groupVoice = isGroupVoiceRoom(call);
     const limits = groupVoice ? { maxParticipants: 0, maxDurationSeconds: 0 } : await this.core.getCallLimits(actor);
+    const ringExpired = call.directRecipientId && call.status === 'PENDING' &&
+      Date.now() - call.createdAt.getTime() >= ringTimeoutSeconds * 1000;
 
     return {
       call: this.mapCallSummary(
-        call,
+        ringExpired ? { ...call, status: 'CANCELLED' } : call,
         groupVoice ? 0 : call.directRecipientId ? Math.min(2, limits.maxParticipants) : limits.maxParticipants,
         groupVoice ? 0 : limits.maxDurationSeconds,
       ),
@@ -508,6 +519,10 @@ export class CallsService implements OnModuleDestroy {
       where: {
         AND: [
           scope,
+          ...(directOnly ? [{ OR: [
+            { status: 'ACTIVE' as const },
+            { createdAt: { gt: new Date(Date.now() - ringTimeoutSeconds * 1000) } },
+          ] }] : []),
           ...(statusFilter ? [{ status: statusFilter }] : []),
           ...(cursor ? [{ OR: [
             { createdAt: { lt: cursor.createdAt } },

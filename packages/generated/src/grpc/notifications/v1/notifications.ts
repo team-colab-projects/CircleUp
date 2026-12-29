@@ -120,6 +120,13 @@ export interface EnqueueNotificationRequest {
   templateKey: string;
   deduplicationKey: string;
   channel: Channel;
+  incomingCall?: IncomingCallRouting | undefined;
+}
+
+export interface IncomingCallRouting {
+  callId: string;
+  conversationId: string;
+  expiresAtEpochSeconds: number;
 }
 
 export interface EnqueueNotificationResponse {
@@ -187,6 +194,7 @@ export interface DeviceTokenSummary {
 export interface RegisterDeviceTokenRequest {
   token: string;
   platform: DevicePlatform;
+  expectedUserId?: string | undefined;
 }
 
 export interface RegisterDeviceTokenResponse {
@@ -265,7 +273,7 @@ export interface CheckPreferenceResponse {
 }
 
 function createBaseEnqueueNotificationRequest(): EnqueueNotificationRequest {
-  return { userId: "", templateKey: "", deduplicationKey: "", channel: 0 };
+  return { userId: "", templateKey: "", deduplicationKey: "", channel: 0, incomingCall: undefined };
 }
 
 export const EnqueueNotificationRequest: MessageFns<EnqueueNotificationRequest> = {
@@ -281,6 +289,9 @@ export const EnqueueNotificationRequest: MessageFns<EnqueueNotificationRequest> 
     }
     if (message.channel !== 0) {
       writer.uint32(32).int32(message.channel);
+    }
+    if (message.incomingCall !== undefined) {
+      IncomingCallRouting.encode(message.incomingCall, writer.uint32(42).fork()).join();
     }
     return writer;
   },
@@ -330,6 +341,14 @@ export const EnqueueNotificationRequest: MessageFns<EnqueueNotificationRequest> 
             message.channel = reader.int32() as any;
             continue;
           }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.incomingCall = IncomingCallRouting.decode(reader, reader.uint32());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -360,6 +379,11 @@ export const EnqueueNotificationRequest: MessageFns<EnqueueNotificationRequest> 
         ? globalThis.String(object.deduplication_key)
         : "",
       channel: isSet(object.channel) ? channelFromJSON(object.channel) : 0,
+      incomingCall: isSet(object.incomingCall)
+        ? IncomingCallRouting.fromJSON(object.incomingCall)
+        : isSet(object.incoming_call)
+        ? IncomingCallRouting.fromJSON(object.incoming_call)
+        : undefined,
     };
   },
 
@@ -377,6 +401,9 @@ export const EnqueueNotificationRequest: MessageFns<EnqueueNotificationRequest> 
     if (message.channel !== 0) {
       obj.channel = channelToJSON(message.channel);
     }
+    if (message.incomingCall !== undefined) {
+      obj.incomingCall = IncomingCallRouting.toJSON(message.incomingCall);
+    }
     return obj;
   },
 
@@ -389,6 +416,122 @@ export const EnqueueNotificationRequest: MessageFns<EnqueueNotificationRequest> 
     message.templateKey = object.templateKey ?? "";
     message.deduplicationKey = object.deduplicationKey ?? "";
     message.channel = object.channel ?? 0;
+    message.incomingCall = (object.incomingCall !== undefined && object.incomingCall !== null)
+      ? IncomingCallRouting.fromPartial(object.incomingCall)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseIncomingCallRouting(): IncomingCallRouting {
+  return { callId: "", conversationId: "", expiresAtEpochSeconds: 0 };
+}
+
+export const IncomingCallRouting: MessageFns<IncomingCallRouting> = {
+  encode(message: IncomingCallRouting, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.callId !== "") {
+      writer.uint32(10).string(message.callId);
+    }
+    if (message.conversationId !== "") {
+      writer.uint32(18).string(message.conversationId);
+    }
+    if (message.expiresAtEpochSeconds !== 0) {
+      writer.uint32(24).uint32(message.expiresAtEpochSeconds);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): IncomingCallRouting {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseIncomingCallRouting();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.callId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.conversationId = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.expiresAtEpochSeconds = reader.uint32();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): IncomingCallRouting {
+    return {
+      callId: isSet(object.callId)
+        ? globalThis.String(object.callId)
+        : isSet(object.call_id)
+        ? globalThis.String(object.call_id)
+        : "",
+      conversationId: isSet(object.conversationId)
+        ? globalThis.String(object.conversationId)
+        : isSet(object.conversation_id)
+        ? globalThis.String(object.conversation_id)
+        : "",
+      expiresAtEpochSeconds: isSet(object.expiresAtEpochSeconds)
+        ? globalThis.Number(object.expiresAtEpochSeconds)
+        : isSet(object.expires_at_epoch_seconds)
+        ? globalThis.Number(object.expires_at_epoch_seconds)
+        : 0,
+    };
+  },
+
+  toJSON(message: IncomingCallRouting): unknown {
+    const obj: any = {};
+    if (message.callId !== "") {
+      obj.callId = message.callId;
+    }
+    if (message.conversationId !== "") {
+      obj.conversationId = message.conversationId;
+    }
+    if (message.expiresAtEpochSeconds !== 0) {
+      obj.expiresAtEpochSeconds = Math.round(message.expiresAtEpochSeconds);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<IncomingCallRouting>, I>>(base?: I): IncomingCallRouting {
+    return IncomingCallRouting.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<IncomingCallRouting>, I>>(object: I): IncomingCallRouting {
+    const message = createBaseIncomingCallRouting();
+    message.callId = object.callId ?? "";
+    message.conversationId = object.conversationId ?? "";
+    message.expiresAtEpochSeconds = object.expiresAtEpochSeconds ?? 0;
     return message;
   },
 };
@@ -1535,7 +1678,7 @@ export const DeviceTokenSummary: MessageFns<DeviceTokenSummary> = {
 };
 
 function createBaseRegisterDeviceTokenRequest(): RegisterDeviceTokenRequest {
-  return { token: "", platform: 0 };
+  return { token: "", platform: 0, expectedUserId: undefined };
 }
 
 export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> = {
@@ -1545,6 +1688,9 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
     }
     if (message.platform !== 0) {
       writer.uint32(16).int32(message.platform);
+    }
+    if (message.expectedUserId !== undefined) {
+      writer.uint32(26).string(message.expectedUserId);
     }
     return writer;
   },
@@ -1578,6 +1724,14 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
             message.platform = reader.int32() as any;
             continue;
           }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.expectedUserId = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1594,6 +1748,11 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
     return {
       token: isSet(object.token) ? globalThis.String(object.token) : "",
       platform: isSet(object.platform) ? devicePlatformFromJSON(object.platform) : 0,
+      expectedUserId: isSet(object.expectedUserId)
+        ? globalThis.String(object.expectedUserId)
+        : isSet(object.expected_user_id)
+        ? globalThis.String(object.expected_user_id)
+        : undefined,
     };
   },
 
@@ -1605,6 +1764,9 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
     if (message.platform !== 0) {
       obj.platform = devicePlatformToJSON(message.platform);
     }
+    if (message.expectedUserId !== undefined) {
+      obj.expectedUserId = message.expectedUserId;
+    }
     return obj;
   },
 
@@ -1615,6 +1777,7 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
     const message = createBaseRegisterDeviceTokenRequest();
     message.token = object.token ?? "";
     message.platform = object.platform ?? 0;
+    message.expectedUserId = object.expectedUserId ?? undefined;
     return message;
   },
 };

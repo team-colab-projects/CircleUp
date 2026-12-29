@@ -115,6 +115,13 @@ enum GroupStatus {
   DELETED
 }
 
+model ChatNotificationEvent {
+  id String @id @db.Uuid
+  body Json
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+  @@index([createdAt])
+}
+
 model ChatMessage {
   sequence BigInt @id @default(autoincrement())
   id String @unique @db.Uuid

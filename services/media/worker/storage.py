@@ -4,7 +4,7 @@ from io import BytesIO
 from urllib.parse import urlsplit
 from PIL import Image, ImageOps
 
-Image.MAX_IMAGE_PIXELS = 25000000
+Image.MAX_IMAGE_PIXELS = 55000000
 STATIC_IMAGES = {'image/jpeg', 'image/png', 'image/webp'}
 
 def render(raw, mime):

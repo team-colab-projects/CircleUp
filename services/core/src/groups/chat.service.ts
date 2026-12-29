@@ -2,6 +2,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { GrpcAppError, type ActorContext } from '@circleup/common';
 import { PrismaClient, type Prisma } from '../../generated/prisma';
 import { parseUuid } from './groups.types';
+import { enqueueChatNotification } from './chat-notification-outbox';
 
 type Input = Record<string, unknown>;
 const pageSize = 50;
@@ -82,13 +83,30 @@ export class ChatService {
           if (!parent) throw GrpcAppError.notFound('Original message unavailable.', actor.requestId);
         }
         // Retries use the original client UUID and never overwrite an edit or deletion.
-        await tx.chatMessage.createMany({
+        const inserted = await tx.chatMessage.createMany({
           data: [{ id: messageId, groupId, authorId: actor.userId, body: body || 'Photo', replyTo, photoId }],
           skipDuplicates: true,
         });
         const saved = await tx.chatMessage.findUnique({ where: { id: messageId } });
         if (saved?.groupId !== groupId || saved.authorId !== actor.userId || (saved.photoId ?? undefined) !== photoId) {
           throw GrpcAppError.invalidArgument('Message ID unavailable.', actor.requestId);
+        }
+        if (inserted.count) {
+          const members = await tx.groupMembership.findMany({
+            where: {
+              groupId,
+              userId: { not: actor.userId },
+              user: {
+                status: 'ACTIVE',
+                blocksInitiated: { none: { blockedUserId: actor.userId } },
+                blocksReceived: { none: { blockerId: actor.userId } },
+              },
+            },
+            select: { userId: true },
+          });
+          await enqueueChatNotification(tx, {
+            messageId, groupId, senderId: actor.userId, recipientIds: members.map(member => member.userId),
+          }, actor);
         }
       } else {
         const result = await tx.chatMessage.updateMany({

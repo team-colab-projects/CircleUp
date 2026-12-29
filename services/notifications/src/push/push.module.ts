@@ -1,10 +1,10 @@
 import { Module } from '@nestjs/common';
 import { optionalEnv } from '@circleup/config';
 import { PrismaClient } from '../../generated/prisma';
-import { PUSH_DISPATCHER } from '../notifications/push-dispatch.port';
 import { DeviceTokensService } from './device-tokens.service';
-import { FCM_TRANSPORT, FcmHttpV1Transport, FcmPushDispatcher, MockFcmTransport, type FcmTransportPort } from './fcm-push.dispatcher';
+import { FCM_TRANSPORT, FcmHttpV1Transport, MockFcmTransport, type FcmTransportPort } from './fcm-transport';
 import { PushController } from './push.controller';
+import { PushDeliveryWorker } from './push-delivery.worker';
 
 @Module({
   controllers: [PushController],
@@ -15,16 +15,14 @@ import { PushController } from './push.controller';
       provide: FCM_TRANSPORT,
       useFactory: (): FcmTransportPort => {
         const projectId = optionalEnv('FCM_PROJECT_ID');
-        const accessToken = optionalEnv('FCM_ACCESS_TOKEN');
-        if (projectId && accessToken) {
-          return new FcmHttpV1Transport(projectId, accessToken);
+        if (projectId) return new FcmHttpV1Transport(projectId);
+        if (!['development', 'test'].includes(process.env.NODE_ENV ?? 'development')) {
+          throw new Error('FCM_PROJECT_ID and Firebase application credentials are required.');
         }
         return new MockFcmTransport();
       },
     },
-    FcmPushDispatcher,
-    { provide: PUSH_DISPATCHER, useExisting: FcmPushDispatcher },
+    PushDeliveryWorker,
   ],
-  exports: [DeviceTokensService, FcmPushDispatcher, PUSH_DISPATCHER],
 })
 export class PushModule {}

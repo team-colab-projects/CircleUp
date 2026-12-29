@@ -2,8 +2,9 @@
 
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ConnectError } from '@connectrpc/connect';
-import { identityClient, browserSessionClient } from '../auth/grpc';
+import { identityClient } from '../auth/grpc';
 import { NotificationPreferences } from './notification-preferences';
+import { signOutWithWebPush } from '../notifications/web-push';
 import {
   CUSTOM_SWATCHES,
   fileToDataUrl,
@@ -102,7 +103,7 @@ export function AccountPanel({
     setPending(true);
     setError('');
     try {
-      await browserSessionClient.signOut({});
+      await signOutWithWebPush();
       onSignOut();
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage);
@@ -277,7 +278,7 @@ export function AccountPanel({
           Sign out
         </button>
       </div>
-      {account && <NotificationPreferences />}
+      {account && <NotificationPreferences userId={account.userId} />}
     </section>
   );
 }

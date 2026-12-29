@@ -283,10 +283,9 @@ export function GroupsPanel({
             <section className={layout.pinnedNotice}>
               <div>
                 <h2>Plan your next meetup</h2>
-                <p>Keep plans and memories together in {selectedGroup.name}.</p>
               </div>
               <button type="button" className={styles.primaryBtn} onClick={() => onOpenActivity('Events')}>
-                Open events
+                Create event
               </button>
             </section>
 

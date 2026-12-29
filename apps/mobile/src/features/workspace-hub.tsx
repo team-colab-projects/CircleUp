@@ -124,7 +124,13 @@ export function WorkspaceHub({
   const [unreadCount, setUnreadCount] = useState(0);
   const [userName, setUserName] = useState('You');
   const [currentUserId, setCurrentUserId] = useState('');
-  const [incomingCall, setIncomingCall] = useState<MobileIncomingCall>();
+  const [polledCall, setIncomingCall] = useState<MobileIncomingCall>();
+  const [dismissedCalls, setDismissedCalls] = useState<string[]>([]);
+  const incomingCall = polledCall && !dismissedCalls.includes(polledCall.callId) ? polledCall : undefined;
+  const dismissCall = useCallback((id: string) => {
+    setDismissedCalls(previous => [...previous.slice(-31), id]);
+    setIncomingCall(current => current?.callId === id ? undefined : current);
+  }, []);
   const [autoJoinCallId, setAutoJoinCallId] = useState<string>();
   const [voiceJoinRequestId, setVoiceJoinRequestId] = useState(0);
   const [voiceBusy, setVoiceBusy] = useState(false);
@@ -1068,8 +1074,7 @@ export function WorkspaceHub({
       ]}
       pointerEvents={!wide && drawerOpen ? 'none' : 'auto'}
     >
-      {/* Clean top header bar (no call or settings redirects) */}
-      <View style={hubStyles.header}>
+      <View style={[hubStyles.header, tab === 'calls' && callActive && { display: 'none' }]}>
         {!wide ? (
           <DiscordIconButton
             name="menu"
@@ -1137,6 +1142,11 @@ export function WorkspaceHub({
               }}
               joinRequestId={voiceJoinRequestId}
               onIncomingCall={setIncomingCall}
+              dismissed={dismissedCalls}
+              onDismiss={dismissCall}
+              navigationButton={!wide && (
+                <DiscordIconButton name="menu" label="Open navigation" onPress={() => setDrawer(true)} badgeCount={homeBadge} />
+              )}
               autoJoinCallId={autoJoinCallId}
               onAutoJoinConsumed={() => setAutoJoinCallId(undefined)}
             />
@@ -1260,7 +1270,7 @@ export function WorkspaceHub({
   return (
     <View style={[hubStyles.root, wide && hubStyles.rootWide]} {...swipe.panHandlers}>
       <IncomingCallModal
-        call={directCall ? undefined : incomingCall}
+        call={directCall || callActive ? undefined : incomingCall}
         onAccept={call => {
           setSelectedGroupId(call.groupId);
           setCallGroupId(call.groupId);
@@ -1269,7 +1279,7 @@ export function WorkspaceHub({
           setIncomingCall(undefined);
           setTab('calls');
         }}
-        onDecline={() => setIncomingCall(undefined)}
+        onDecline={call => dismissCall(call.callId)}
       />
 
       <DirectCallLayer accessToken={accessToken} userId={currentUserId} friends={social.friends}

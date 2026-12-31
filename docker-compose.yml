@@ -17,7 +17,7 @@
     networks:
       - private
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U circleup_root -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U circleup_root -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 20

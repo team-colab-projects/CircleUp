@@ -408,18 +408,23 @@ jobs:
         run: |
           docker compose up -d postgres redis floci livekit
           for i in $(seq 1 30); do
-            if docker compose exec -T postgres pg_isready -U circleup_root -d postgres >/dev/null 2>&1; then
+            if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U circleup_root -d core_db >/dev/null 2>&1; then
               break
+            fi
+            if [ "$i" = "30" ]; then
+              echo "Postgres did not become ready on TCP 5432 in time."
+              docker compose logs postgres
+              exit 1
             fi
             sleep 2
           done
-          DATABASE_URL="postgresql://core_app:core_dev@localhost:5432/core_db" pnpm --filter @circleup/core db:migrate
-          DATABASE_URL="postgresql://notifications_app:notifications_dev@localhost:5432/notifications_db" pnpm --filter @circleup/notifications db:migrate
-          DATABASE_URL="postgresql://location_app:location_dev@localhost:5432/location_db" pnpm --filter @circleup/location db:migrate
-          DATABASE_URL="postgresql://events_app:events_dev@localhost:5432/events_db" pnpm --filter @circleup/events db:migrate
-          DATABASE_URL="postgresql://expenses_app:expenses_dev@localhost:5432/expenses_db" pnpm --filter @circleup/expenses db:migrate
-          DATABASE_URL="postgresql://media_app:media_dev@localhost:5432/media_db" pnpm --filter @circleup/media db:migrate
-          DATABASE_URL="postgresql://calls_app:calls_dev@localhost:5432/calls_db" pnpm --filter @circleup/calls db:migrate
+          DATABASE_URL="postgresql://core_app:core_dev@127.0.0.1:5432/core_db" pnpm --filter @circleup/core db:migrate
+          DATABASE_URL="postgresql://notifications_app:notifications_dev@127.0.0.1:5432/notifications_db" pnpm --filter @circleup/notifications db:migrate
+          DATABASE_URL="postgresql://location_app:location_dev@127.0.0.1:5432/location_db" pnpm --filter @circleup/location db:migrate
+          DATABASE_URL="postgresql://events_app:events_dev@127.0.0.1:5432/events_db" pnpm --filter @circleup/events db:migrate
+          DATABASE_URL="postgresql://expenses_app:expenses_dev@127.0.0.1:5432/expenses_db" pnpm --filter @circleup/expenses db:migrate
+          DATABASE_URL="postgresql://media_app:media_dev@127.0.0.1:5432/media_db" pnpm --filter @circleup/media db:migrate
+          DATABASE_URL="postgresql://calls_app:calls_dev@127.0.0.1:5432/calls_db" pnpm --filter @circleup/calls db:migrate
 
       - name: Build and start all CircleUp services
         run: |

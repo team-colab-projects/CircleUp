@@ -406,7 +406,7 @@ jobs:
 
       - name: Start infrastructure and run database migrations
         run: |
-          docker compose up -d postgres redis floci livekit
+          docker compose up -d postgres
           for i in $(seq 1 30); do
             if docker compose exec -T postgres pg_isready -h 127.0.0.1 -U circleup_root -d core_db >/dev/null 2>&1; then
               break
@@ -428,7 +428,12 @@ jobs:
 
       - name: Build and start all CircleUp services
         run: |
-          docker compose up -d --build
+          docker compose build
+          if ! docker compose up -d; then
+            docker compose ps
+            docker compose logs --tail=50
+            exit 1
+          fi
           for i in $(seq 1 60); do
             unhealthy=$(docker compose ps --format json | jq -s '[.[] | select(.Health != "healthy")] | length')
             if [ "$unhealthy" = "0" ]; then

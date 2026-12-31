@@ -78,10 +78,11 @@
     networks:
       - private
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_floci/health || exit 1"]
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:4566/_floci/health || exit 1"]
       interval: 5s
-      timeout: 5s
+      timeout: 10s
       retries: 20
+      start_period: 30s
     restart: unless-stopped
 
   # ================================================

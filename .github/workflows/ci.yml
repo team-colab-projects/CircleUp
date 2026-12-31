@@ -243,7 +243,7 @@ jobs:
       - name: Prepare CI environment file
         run: |
           cp .env.example .env
-          echo "JWT_SECRET=ci-validation-only-secret-at-least-32-bytes" >> .env
+          printf '\nJWT_SECRET=ci-validation-only-secret-at-least-32-bytes\n' >> .env
 
       - name: Validate Docker Compose configuration
         run: docker compose config --quiet
@@ -402,7 +402,7 @@ jobs:
       - name: Configure Compose environment
         run: |
           cp .env.example .env
-          echo "JWT_SECRET=ci-integration-test-secret-minimum-32-bytes" >> .env
+          printf '\nJWT_SECRET=ci-integration-test-secret-minimum-32-bytes\n' >> .env
 
       - name: Start infrastructure and run database migrations
         run: |

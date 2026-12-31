@@ -1,0 +1,16 @@
+.git
+.gitignore
+**/node_modules
+**/dist
+**/.next
+**/coverage
+**/.turbo
+**/.env
+**/.env.*
+**/*.log
+**/build
+**/android
+**/ios
+prisma/migrations/*.sql
+prisma/migrations/
+.env

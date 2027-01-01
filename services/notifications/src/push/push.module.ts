@@ -19,8 +19,8 @@ import { PushDeliveryWorker } from './push-delivery.worker';
         const privateKey = optionalEnv('WEB_PUSH_VAPID_PRIVATE_KEY');
         const subject = optionalEnv('WEB_PUSH_VAPID_SUBJECT');
         if (publicKey && privateKey && subject) return new BrowserPushTransport({ subject, publicKey, privateKey });
-        if (publicKey || privateKey || subject || !['development', 'test'].includes(process.env.NODE_ENV ?? 'development')) {
-          throw new Error('WEB_PUSH_VAPID_PUBLIC_KEY, WEB_PUSH_VAPID_PRIVATE_KEY and WEB_PUSH_VAPID_SUBJECT are required.');
+        if (publicKey || privateKey || subject) {
+          throw new Error('WEB_PUSH_VAPID_PUBLIC_KEY, WEB_PUSH_VAPID_PRIVATE_KEY and WEB_PUSH_VAPID_SUBJECT must all be set together.');
         }
         return new MockPushTransport();
       },

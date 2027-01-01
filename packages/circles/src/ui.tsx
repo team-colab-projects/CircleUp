@@ -75,6 +75,14 @@ export type Kit = {
     label: string;
     on: () => void;
   }>;
+  Lightbox?: ComponentType<{
+    open: boolean;
+    onClose: () => void;
+    onPrev?: () => void;
+    onNext?: () => void;
+    actions?: ReactNode;
+    children?: ReactNode;
+  }>;
   pick: (camera: boolean) => Promise<
     | {
         name: string;

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import { GroupRole, type FriendEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 import { groupsClient } from '../auth/grpc';
+import { webAvatarUrl } from '../../lib/avatar-upload';
 import styles from '../social/social.module.css';
 
 export interface WebProfileTarget {
@@ -11,6 +12,8 @@ export interface WebProfileTarget {
   displayName: string;
   role?: GroupRole;
   isMe?: boolean;
+  avatarKey?: string;
+  avatarColor?: string;
 }
 
 export interface WebSocialSnapshot {
@@ -106,14 +109,20 @@ export function MemberProfileModal({
       </div>
       <div className={styles.profileBody}>
         <div className={styles.avatarWrap}>
-          <div className={styles.avatarCircle}>
-            {getInitials(member.displayName)}
+          <div
+            className={styles.avatarCircle}
+            style={member.avatarColor ? { background: member.avatarColor } : undefined}
+          >
+            {webAvatarUrl(member.avatarKey) ? (
+              <img src={webAvatarUrl(member.avatarKey)} alt="" />
+            ) : (
+              getInitials(member.displayName)
+            )}
             <i className={styles.onlineDot} aria-hidden="true" />
           </div>
         </div>
         <div className={styles.nameRow}>
           <h2>{member.displayName}</h2>
-          {member.isMe && <span className={`${styles.chip} ${styles.chipAccent}`}>You</span>}
           {role && (
             <span className={`${styles.chip} ${member.role === GroupRole.OWNER ? styles.chipOwner : ''}`}>
               {role}

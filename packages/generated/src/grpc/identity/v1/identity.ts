@@ -47,6 +47,8 @@ export interface GetUserResponse {
   userId: string;
   displayName: string;
   accountStatus: string;
+  avatarKey: string;
+  avatarColor: string;
 }
 
 export interface GetMeRequest {
@@ -63,12 +65,14 @@ export interface GetMeResponse {
   regionId?: string | undefined;
   organizationId?: string | undefined;
   createdAt?: Date | undefined;
+  avatarColor?: string | undefined;
 }
 
 export interface UpdateProfileRequest {
   displayName?: string | undefined;
   avatarKey?: string | undefined;
   clearAvatar: boolean;
+  avatarColor?: string | undefined;
 }
 
 export interface UpdateProfileResponse {
@@ -76,6 +80,34 @@ export interface UpdateProfileResponse {
   displayName: string;
   avatarKey?: string | undefined;
   updatedAt?: Date | undefined;
+  avatarColor?: string | undefined;
+}
+
+export interface UploadAvatarRequest {
+  groupId: string;
+  contentType: string;
+  data: Uint8Array;
+}
+
+export interface UploadAvatarResponse {
+  avatarKey: string;
+}
+
+export interface DeleteAvatarRequest {
+  groupId: string;
+}
+
+export interface DeleteAvatarResponse {
+  deleted: boolean;
+}
+
+export interface GetAvatarRequest {
+  avatarId: string;
+}
+
+export interface GetAvatarResponse {
+  contentType: string;
+  data: Uint8Array;
 }
 
 function createBaseRegisterUserRequest(): RegisterUserRequest {
@@ -430,7 +462,7 @@ export const GetUserRequest: MessageFns<GetUserRequest> = {
 };
 
 function createBaseGetUserResponse(): GetUserResponse {
-  return { userId: "", displayName: "", accountStatus: "" };
+  return { userId: "", displayName: "", accountStatus: "", avatarKey: "", avatarColor: "" };
 }
 
 export const GetUserResponse: MessageFns<GetUserResponse> = {
@@ -443,6 +475,12 @@ export const GetUserResponse: MessageFns<GetUserResponse> = {
     }
     if (message.accountStatus !== "") {
       writer.uint32(26).string(message.accountStatus);
+    }
+    if (message.avatarKey !== "") {
+      writer.uint32(34).string(message.avatarKey);
+    }
+    if (message.avatarColor !== "") {
+      writer.uint32(42).string(message.avatarColor);
     }
     return writer;
   },
@@ -484,6 +522,22 @@ export const GetUserResponse: MessageFns<GetUserResponse> = {
             message.accountStatus = reader.string();
             continue;
           }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.avatarKey = reader.string();
+            continue;
+          }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.avatarColor = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -513,6 +567,16 @@ export const GetUserResponse: MessageFns<GetUserResponse> = {
         : isSet(object.account_status)
         ? globalThis.String(object.account_status)
         : "",
+      avatarKey: isSet(object.avatarKey)
+        ? globalThis.String(object.avatarKey)
+        : isSet(object.avatar_key)
+        ? globalThis.String(object.avatar_key)
+        : "",
+      avatarColor: isSet(object.avatarColor)
+        ? globalThis.String(object.avatarColor)
+        : isSet(object.avatar_color)
+        ? globalThis.String(object.avatar_color)
+        : "",
     };
   },
 
@@ -527,6 +591,12 @@ export const GetUserResponse: MessageFns<GetUserResponse> = {
     if (message.accountStatus !== "") {
       obj.accountStatus = message.accountStatus;
     }
+    if (message.avatarKey !== "") {
+      obj.avatarKey = message.avatarKey;
+    }
+    if (message.avatarColor !== "") {
+      obj.avatarColor = message.avatarColor;
+    }
     return obj;
   },
 
@@ -538,6 +608,8 @@ export const GetUserResponse: MessageFns<GetUserResponse> = {
     message.userId = object.userId ?? "";
     message.displayName = object.displayName ?? "";
     message.accountStatus = object.accountStatus ?? "";
+    message.avatarKey = object.avatarKey ?? "";
+    message.avatarColor = object.avatarColor ?? "";
     return message;
   },
 };
@@ -606,6 +678,7 @@ function createBaseGetMeResponse(): GetMeResponse {
     regionId: undefined,
     organizationId: undefined,
     createdAt: undefined,
+    avatarColor: undefined,
   };
 }
 
@@ -640,6 +713,9 @@ export const GetMeResponse: MessageFns<GetMeResponse> = {
     }
     if (message.createdAt !== undefined) {
       Timestamp.encode(toTimestamp(message.createdAt), writer.uint32(82).fork()).join();
+    }
+    if (message.avatarColor !== undefined) {
+      writer.uint32(90).string(message.avatarColor);
     }
     return writer;
   },
@@ -737,6 +813,14 @@ export const GetMeResponse: MessageFns<GetMeResponse> = {
             message.createdAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
             continue;
           }
+          case 11: {
+            if (tag !== 90) {
+              break;
+            }
+
+            message.avatarColor = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -797,6 +881,11 @@ export const GetMeResponse: MessageFns<GetMeResponse> = {
         : isSet(object.created_at)
         ? fromJsonTimestamp(object.created_at)
         : undefined,
+      avatarColor: isSet(object.avatarColor)
+        ? globalThis.String(object.avatarColor)
+        : isSet(object.avatar_color)
+        ? globalThis.String(object.avatar_color)
+        : undefined,
     };
   },
 
@@ -832,6 +921,9 @@ export const GetMeResponse: MessageFns<GetMeResponse> = {
     if (message.createdAt !== undefined) {
       obj.createdAt = message.createdAt.toISOString();
     }
+    if (message.avatarColor !== undefined) {
+      obj.avatarColor = message.avatarColor;
+    }
     return obj;
   },
 
@@ -850,12 +942,13 @@ export const GetMeResponse: MessageFns<GetMeResponse> = {
     message.regionId = object.regionId ?? undefined;
     message.organizationId = object.organizationId ?? undefined;
     message.createdAt = object.createdAt ?? undefined;
+    message.avatarColor = object.avatarColor ?? undefined;
     return message;
   },
 };
 
 function createBaseUpdateProfileRequest(): UpdateProfileRequest {
-  return { displayName: undefined, avatarKey: undefined, clearAvatar: false };
+  return { displayName: undefined, avatarKey: undefined, clearAvatar: false, avatarColor: undefined };
 }
 
 export const UpdateProfileRequest: MessageFns<UpdateProfileRequest> = {
@@ -868,6 +961,9 @@ export const UpdateProfileRequest: MessageFns<UpdateProfileRequest> = {
     }
     if (message.clearAvatar !== false) {
       writer.uint32(24).bool(message.clearAvatar);
+    }
+    if (message.avatarColor !== undefined) {
+      writer.uint32(34).string(message.avatarColor);
     }
     return writer;
   },
@@ -909,6 +1005,14 @@ export const UpdateProfileRequest: MessageFns<UpdateProfileRequest> = {
             message.clearAvatar = reader.bool();
             continue;
           }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.avatarColor = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -938,6 +1042,11 @@ export const UpdateProfileRequest: MessageFns<UpdateProfileRequest> = {
         : isSet(object.clear_avatar)
         ? globalThis.Boolean(object.clear_avatar)
         : false,
+      avatarColor: isSet(object.avatarColor)
+        ? globalThis.String(object.avatarColor)
+        : isSet(object.avatar_color)
+        ? globalThis.String(object.avatar_color)
+        : undefined,
     };
   },
 
@@ -952,6 +1061,9 @@ export const UpdateProfileRequest: MessageFns<UpdateProfileRequest> = {
     if (message.clearAvatar !== false) {
       obj.clearAvatar = message.clearAvatar;
     }
+    if (message.avatarColor !== undefined) {
+      obj.avatarColor = message.avatarColor;
+    }
     return obj;
   },
 
@@ -963,12 +1075,13 @@ export const UpdateProfileRequest: MessageFns<UpdateProfileRequest> = {
     message.displayName = object.displayName ?? undefined;
     message.avatarKey = object.avatarKey ?? undefined;
     message.clearAvatar = object.clearAvatar ?? false;
+    message.avatarColor = object.avatarColor ?? undefined;
     return message;
   },
 };
 
 function createBaseUpdateProfileResponse(): UpdateProfileResponse {
-  return { userId: "", displayName: "", avatarKey: undefined, updatedAt: undefined };
+  return { userId: "", displayName: "", avatarKey: undefined, updatedAt: undefined, avatarColor: undefined };
 }
 
 export const UpdateProfileResponse: MessageFns<UpdateProfileResponse> = {
@@ -984,6 +1097,9 @@ export const UpdateProfileResponse: MessageFns<UpdateProfileResponse> = {
     }
     if (message.updatedAt !== undefined) {
       Timestamp.encode(toTimestamp(message.updatedAt), writer.uint32(34).fork()).join();
+    }
+    if (message.avatarColor !== undefined) {
+      writer.uint32(42).string(message.avatarColor);
     }
     return writer;
   },
@@ -1033,6 +1149,14 @@ export const UpdateProfileResponse: MessageFns<UpdateProfileResponse> = {
             message.updatedAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
             continue;
           }
+          case 5: {
+            if (tag !== 42) {
+              break;
+            }
+
+            message.avatarColor = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1067,6 +1191,11 @@ export const UpdateProfileResponse: MessageFns<UpdateProfileResponse> = {
         : isSet(object.updated_at)
         ? fromJsonTimestamp(object.updated_at)
         : undefined,
+      avatarColor: isSet(object.avatarColor)
+        ? globalThis.String(object.avatarColor)
+        : isSet(object.avatar_color)
+        ? globalThis.String(object.avatar_color)
+        : undefined,
     };
   },
 
@@ -1084,6 +1213,9 @@ export const UpdateProfileResponse: MessageFns<UpdateProfileResponse> = {
     if (message.updatedAt !== undefined) {
       obj.updatedAt = message.updatedAt.toISOString();
     }
+    if (message.avatarColor !== undefined) {
+      obj.avatarColor = message.avatarColor;
+    }
     return obj;
   },
 
@@ -1096,6 +1228,491 @@ export const UpdateProfileResponse: MessageFns<UpdateProfileResponse> = {
     message.displayName = object.displayName ?? "";
     message.avatarKey = object.avatarKey ?? undefined;
     message.updatedAt = object.updatedAt ?? undefined;
+    message.avatarColor = object.avatarColor ?? undefined;
+    return message;
+  },
+};
+
+function createBaseUploadAvatarRequest(): UploadAvatarRequest {
+  return { groupId: "", contentType: "", data: new Uint8Array(0) };
+}
+
+export const UploadAvatarRequest: MessageFns<UploadAvatarRequest> = {
+  encode(message: UploadAvatarRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    if (message.contentType !== "") {
+      writer.uint32(18).string(message.contentType);
+    }
+    if (message.data.length !== 0) {
+      writer.uint32(26).bytes(message.data);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): UploadAvatarRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseUploadAvatarRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.contentType = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.data = reader.bytes();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): UploadAvatarRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      contentType: isSet(object.contentType)
+        ? globalThis.String(object.contentType)
+        : isSet(object.content_type)
+        ? globalThis.String(object.content_type)
+        : "",
+      data: isSet(object.data) ? bytesFromBase64(object.data) : new Uint8Array(0),
+    };
+  },
+
+  toJSON(message: UploadAvatarRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.contentType !== "") {
+      obj.contentType = message.contentType;
+    }
+    if (message.data.length !== 0) {
+      obj.data = base64FromBytes(message.data);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<UploadAvatarRequest>, I>>(base?: I): UploadAvatarRequest {
+    return UploadAvatarRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<UploadAvatarRequest>, I>>(object: I): UploadAvatarRequest {
+    const message = createBaseUploadAvatarRequest();
+    message.groupId = object.groupId ?? "";
+    message.contentType = object.contentType ?? "";
+    message.data = object.data ?? new Uint8Array(0);
+    return message;
+  },
+};
+
+function createBaseUploadAvatarResponse(): UploadAvatarResponse {
+  return { avatarKey: "" };
+}
+
+export const UploadAvatarResponse: MessageFns<UploadAvatarResponse> = {
+  encode(message: UploadAvatarResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.avatarKey !== "") {
+      writer.uint32(10).string(message.avatarKey);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): UploadAvatarResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseUploadAvatarResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.avatarKey = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): UploadAvatarResponse {
+    return {
+      avatarKey: isSet(object.avatarKey)
+        ? globalThis.String(object.avatarKey)
+        : isSet(object.avatar_key)
+        ? globalThis.String(object.avatar_key)
+        : "",
+    };
+  },
+
+  toJSON(message: UploadAvatarResponse): unknown {
+    const obj: any = {};
+    if (message.avatarKey !== "") {
+      obj.avatarKey = message.avatarKey;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<UploadAvatarResponse>, I>>(base?: I): UploadAvatarResponse {
+    return UploadAvatarResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<UploadAvatarResponse>, I>>(object: I): UploadAvatarResponse {
+    const message = createBaseUploadAvatarResponse();
+    message.avatarKey = object.avatarKey ?? "";
+    return message;
+  },
+};
+
+function createBaseDeleteAvatarRequest(): DeleteAvatarRequest {
+  return { groupId: "" };
+}
+
+export const DeleteAvatarRequest: MessageFns<DeleteAvatarRequest> = {
+  encode(message: DeleteAvatarRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DeleteAvatarRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseDeleteAvatarRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): DeleteAvatarRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+    };
+  },
+
+  toJSON(message: DeleteAvatarRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<DeleteAvatarRequest>, I>>(base?: I): DeleteAvatarRequest {
+    return DeleteAvatarRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<DeleteAvatarRequest>, I>>(object: I): DeleteAvatarRequest {
+    const message = createBaseDeleteAvatarRequest();
+    message.groupId = object.groupId ?? "";
+    return message;
+  },
+};
+
+function createBaseDeleteAvatarResponse(): DeleteAvatarResponse {
+  return { deleted: false };
+}
+
+export const DeleteAvatarResponse: MessageFns<DeleteAvatarResponse> = {
+  encode(message: DeleteAvatarResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.deleted !== false) {
+      writer.uint32(8).bool(message.deleted);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): DeleteAvatarResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseDeleteAvatarResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 8) {
+              break;
+            }
+
+            message.deleted = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): DeleteAvatarResponse {
+    return { deleted: isSet(object.deleted) ? globalThis.Boolean(object.deleted) : false };
+  },
+
+  toJSON(message: DeleteAvatarResponse): unknown {
+    const obj: any = {};
+    if (message.deleted !== false) {
+      obj.deleted = message.deleted;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<DeleteAvatarResponse>, I>>(base?: I): DeleteAvatarResponse {
+    return DeleteAvatarResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<DeleteAvatarResponse>, I>>(object: I): DeleteAvatarResponse {
+    const message = createBaseDeleteAvatarResponse();
+    message.deleted = object.deleted ?? false;
+    return message;
+  },
+};
+
+function createBaseGetAvatarRequest(): GetAvatarRequest {
+  return { avatarId: "" };
+}
+
+export const GetAvatarRequest: MessageFns<GetAvatarRequest> = {
+  encode(message: GetAvatarRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.avatarId !== "") {
+      writer.uint32(10).string(message.avatarId);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetAvatarRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetAvatarRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.avatarId = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetAvatarRequest {
+    return {
+      avatarId: isSet(object.avatarId)
+        ? globalThis.String(object.avatarId)
+        : isSet(object.avatar_id)
+        ? globalThis.String(object.avatar_id)
+        : "",
+    };
+  },
+
+  toJSON(message: GetAvatarRequest): unknown {
+    const obj: any = {};
+    if (message.avatarId !== "") {
+      obj.avatarId = message.avatarId;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetAvatarRequest>, I>>(base?: I): GetAvatarRequest {
+    return GetAvatarRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetAvatarRequest>, I>>(object: I): GetAvatarRequest {
+    const message = createBaseGetAvatarRequest();
+    message.avatarId = object.avatarId ?? "";
+    return message;
+  },
+};
+
+function createBaseGetAvatarResponse(): GetAvatarResponse {
+  return { contentType: "", data: new Uint8Array(0) };
+}
+
+export const GetAvatarResponse: MessageFns<GetAvatarResponse> = {
+  encode(message: GetAvatarResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.contentType !== "") {
+      writer.uint32(10).string(message.contentType);
+    }
+    if (message.data.length !== 0) {
+      writer.uint32(18).bytes(message.data);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): GetAvatarResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseGetAvatarResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.contentType = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.data = reader.bytes();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): GetAvatarResponse {
+    return {
+      contentType: isSet(object.contentType)
+        ? globalThis.String(object.contentType)
+        : isSet(object.content_type)
+        ? globalThis.String(object.content_type)
+        : "",
+      data: isSet(object.data) ? bytesFromBase64(object.data) : new Uint8Array(0),
+    };
+  },
+
+  toJSON(message: GetAvatarResponse): unknown {
+    const obj: any = {};
+    if (message.contentType !== "") {
+      obj.contentType = message.contentType;
+    }
+    if (message.data.length !== 0) {
+      obj.data = base64FromBytes(message.data);
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<GetAvatarResponse>, I>>(base?: I): GetAvatarResponse {
+    return GetAvatarResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<GetAvatarResponse>, I>>(object: I): GetAvatarResponse {
+    const message = createBaseGetAvatarResponse();
+    message.contentType = object.contentType ?? "";
+    message.data = object.data ?? new Uint8Array(0);
     return message;
   },
 };
@@ -1140,6 +1757,35 @@ export const IdentityServiceService = {
       Buffer.from(UpdateProfileResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): UpdateProfileResponse => UpdateProfileResponse.decode(value),
   },
+  uploadAvatar: {
+    path: "/identity.v1.IdentityService/UploadAvatar" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: UploadAvatarRequest): Buffer => Buffer.from(UploadAvatarRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): UploadAvatarRequest => UploadAvatarRequest.decode(value),
+    responseSerialize: (value: UploadAvatarResponse): Buffer =>
+      Buffer.from(UploadAvatarResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): UploadAvatarResponse => UploadAvatarResponse.decode(value),
+  },
+  deleteAvatar: {
+    path: "/identity.v1.IdentityService/DeleteAvatar" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: DeleteAvatarRequest): Buffer => Buffer.from(DeleteAvatarRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): DeleteAvatarRequest => DeleteAvatarRequest.decode(value),
+    responseSerialize: (value: DeleteAvatarResponse): Buffer =>
+      Buffer.from(DeleteAvatarResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): DeleteAvatarResponse => DeleteAvatarResponse.decode(value),
+  },
+  getAvatar: {
+    path: "/identity.v1.IdentityService/GetAvatar" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: GetAvatarRequest): Buffer => Buffer.from(GetAvatarRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): GetAvatarRequest => GetAvatarRequest.decode(value),
+    responseSerialize: (value: GetAvatarResponse): Buffer => Buffer.from(GetAvatarResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): GetAvatarResponse => GetAvatarResponse.decode(value),
+  },
 } as const;
 
 export interface IdentityServiceServer extends UntypedServiceImplementation {
@@ -1147,6 +1793,9 @@ export interface IdentityServiceServer extends UntypedServiceImplementation {
   getUser: handleUnaryCall<GetUserRequest, GetUserResponse>;
   getMe: handleUnaryCall<GetMeRequest, GetMeResponse>;
   updateProfile: handleUnaryCall<UpdateProfileRequest, UpdateProfileResponse>;
+  uploadAvatar: handleUnaryCall<UploadAvatarRequest, UploadAvatarResponse>;
+  deleteAvatar: handleUnaryCall<DeleteAvatarRequest, DeleteAvatarResponse>;
+  getAvatar: handleUnaryCall<GetAvatarRequest, GetAvatarResponse>;
 }
 
 export interface IdentityServiceClient extends Client {
@@ -1210,6 +1859,51 @@ export interface IdentityServiceClient extends Client {
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: UpdateProfileResponse) => void,
   ): ClientUnaryCall;
+  uploadAvatar(
+    request: UploadAvatarRequest,
+    callback: (error: ServiceError | null, response: UploadAvatarResponse) => void,
+  ): ClientUnaryCall;
+  uploadAvatar(
+    request: UploadAvatarRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: UploadAvatarResponse) => void,
+  ): ClientUnaryCall;
+  uploadAvatar(
+    request: UploadAvatarRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: UploadAvatarResponse) => void,
+  ): ClientUnaryCall;
+  deleteAvatar(
+    request: DeleteAvatarRequest,
+    callback: (error: ServiceError | null, response: DeleteAvatarResponse) => void,
+  ): ClientUnaryCall;
+  deleteAvatar(
+    request: DeleteAvatarRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: DeleteAvatarResponse) => void,
+  ): ClientUnaryCall;
+  deleteAvatar(
+    request: DeleteAvatarRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: DeleteAvatarResponse) => void,
+  ): ClientUnaryCall;
+  getAvatar(
+    request: GetAvatarRequest,
+    callback: (error: ServiceError | null, response: GetAvatarResponse) => void,
+  ): ClientUnaryCall;
+  getAvatar(
+    request: GetAvatarRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: GetAvatarResponse) => void,
+  ): ClientUnaryCall;
+  getAvatar(
+    request: GetAvatarRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: GetAvatarResponse) => void,
+  ): ClientUnaryCall;
 }
 
 export const IdentityServiceClient = makeGenericClientConstructor(
@@ -1220,6 +1914,31 @@ export const IdentityServiceClient = makeGenericClientConstructor(
   service: typeof IdentityServiceService;
   serviceName: string;
 };
+
+function bytesFromBase64(b64: string): Uint8Array {
+  if ((globalThis as any).Buffer) {
+    return Uint8Array.from((globalThis as any).Buffer.from(b64, "base64"));
+  } else {
+    const bin = globalThis.atob(b64);
+    const arr = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; ++i) {
+      arr[i] = bin.charCodeAt(i);
+    }
+    return arr;
+  }
+}
+
+function base64FromBytes(arr: Uint8Array): string {
+  if ((globalThis as any).Buffer) {
+    return (globalThis as any).Buffer.from(arr).toString("base64");
+  } else {
+    const bin: string[] = [];
+    arr.forEach((byte) => {
+      bin.push(globalThis.String.fromCharCode(byte));
+    });
+    return globalThis.btoa(bin.join(""));
+  }
+}
 
 type Builtin = Date | Function | Uint8Array | string | number | boolean | undefined;
 

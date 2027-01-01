@@ -4,6 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, Text, TextInput, View } from 
 import { ConnectError } from '@connectrpc/connect';
 import { GroupRole, type GroupMember } from '@circleup/generated/web/groups/v1/groups_pb';
 import { groupsClient } from '../auth/grpc';
+import { mobileAvatarUrl } from '../avatar-upload';
 import { DiscordAvatar } from '../../components/discord-ui';
 import { mobileColors, sharedStyles } from '../mobile-styles';
 import type { ProfileTarget } from './member-profile-modal';
@@ -80,6 +81,8 @@ export function MembersScreen({
                     displayName: m.displayName || 'CircleUp user',
                     role: m.role,
                     isMe,
+                    avatarKey: m.avatarKey || undefined,
+                    avatarColor: m.avatarColor || undefined,
                   })
                 }
                 style={({ pressed }) => [
@@ -91,6 +94,8 @@ export function MembersScreen({
                 <DiscordAvatar
                   name={m.displayName}
                   size={40}
+                  imageUri={mobileAvatarUrl(m.avatarKey)}
+                  color={m.avatarColor || undefined}
                   online
                   dotBorderColor={mobileColors.surface}
                 />

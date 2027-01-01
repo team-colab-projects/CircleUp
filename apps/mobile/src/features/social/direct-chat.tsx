@@ -18,6 +18,7 @@ import { groupInviteToken, previewMessageBody, useConversation } from '@circleup
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 import { fetch as expoFetch } from 'expo/fetch';
 import { groupsClient, mediaClient } from '../auth/grpc';
+import { mobileAvatarUrl } from '../avatar-upload';
 import { pickMedia } from '../groups/pick-media';
 import { DirectPhoto } from './direct-photo';
 import { DiscordAvatar, DiscordIconButton } from '../../components/discord-ui';
@@ -227,7 +228,7 @@ export function DirectChat({
         retryRef.current = { id: randomUUID(), body, photoId, replyTo };
       }
       const sent = await groupsClient.sendDirectMessage({ peerId, messageId: retryRef.current.id, body, photoId, replyTo }, { headers });
-      patch(rows => rows.some(row => row.messageId === sent.messageId) ? rows : [...rows, { $typeName: "groups.v1.ChatEntry", messageId: sent.messageId, author: "You", authorId: "", body, createdAt: new Date().toISOString(), edited: false, mine: true, canDelete: true, replyTo: replyTo ?? "", quote: target?.message.body.slice(0, 120) ?? "", photoId }]);
+      patch(rows => rows.some(row => row.messageId === sent.messageId) ? rows : [...rows, { $typeName: "groups.v1.ChatEntry", messageId: sent.messageId, author: "You", authorId: "", body, createdAt: new Date().toISOString(), edited: false, mine: true, canDelete: true, replyTo: replyTo ?? "", quote: target?.message.body.slice(0, 120) ?? "", photoId, avatarKey: "", avatarColor: "" }]);
       retryRef.current = undefined;
       setTarget(undefined);
       setDraft('');
@@ -314,7 +315,12 @@ export function DirectChat({
                           : undefined
                       }
                     >
-                      <DiscordAvatar name={m.author} size={40} />
+                      <DiscordAvatar
+                        name={m.author}
+                        size={40}
+                        imageUri={mobileAvatarUrl(m.avatarKey)}
+                        color={m.avatarColor || undefined}
+                      />
                     </Pressable>
                   ) : null}
                   <View style={s.details}>

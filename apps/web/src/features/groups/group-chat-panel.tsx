@@ -8,6 +8,7 @@ import {
   useChat,
 } from '@circleup/circles';
 import { gatewayBaseUrl, transport } from '../auth/grpc';
+import { webAvatarUrl } from '../../lib/avatar-upload';
 import {
   ALLOWED_CHAT_IMAGE_TYPES,
   ChatPhotoAttachment,
@@ -21,10 +22,14 @@ import socialStyles from '../social/social.module.css';
 export function GroupChatPanel({
   groupId,
   groupName,
+  myAvatarDataUrl,
+  myAvatarColor,
   onPressProfile,
 }: {
   groupId: string;
   groupName: string;
+  myAvatarDataUrl?: string;
+  myAvatarColor?: string;
   onPressProfile?: (target: { userId: string; displayName: string; isMe: boolean }) => void;
 }) {
   if (!groupId) return <div className={styles.emptyState}>Choose a circle to open chat.</div>;
@@ -33,6 +38,8 @@ export function GroupChatPanel({
       key={groupId}
       groupId={groupId}
       groupName={groupName}
+      myAvatarDataUrl={myAvatarDataUrl}
+      myAvatarColor={myAvatarColor}
       onPressProfile={onPressProfile}
     />
   );
@@ -41,10 +48,14 @@ export function GroupChatPanel({
 function Conversation({
   groupId,
   groupName,
+  myAvatarDataUrl,
+  myAvatarColor,
   onPressProfile,
 }: {
   groupId: string;
   groupName: string;
+  myAvatarDataUrl?: string;
+  myAvatarColor?: string;
   onPressProfile?: (target: { userId: string; displayName: string; isMe: boolean }) => void;
 }) {
   const chat = useChat(transport, groupId, randomUuid, undefined, { baseUrl: gatewayBaseUrl });
@@ -234,7 +245,11 @@ function Conversation({
                   <button
                     type="button"
                     className={styles.avatar}
-                    style={{ border: 0, cursor: onPressProfile ? 'pointer' : 'default' }}
+                    style={{
+                      border: 0,
+                      cursor: onPressProfile ? 'pointer' : 'default',
+                      ...((m.avatarColor || (m.mine && myAvatarColor)) ? { background: m.avatarColor || myAvatarColor } : {}),
+                    }}
                     aria-label={onPressProfile ? `View ${m.author}'s profile` : undefined}
                     onClick={
                       onPressProfile
@@ -242,7 +257,11 @@ function Conversation({
                         : undefined
                     }
                   >
-                    {m.author.slice(0, 1).toUpperCase()}
+                    {(webAvatarUrl(m.avatarKey) || (m.mine ? myAvatarDataUrl : undefined)) ? (
+                      <img src={webAvatarUrl(m.avatarKey) || myAvatarDataUrl} alt="" />
+                    ) : (
+                      m.author.slice(0, 1).toUpperCase()
+                    )}
                   </button>
                 )}
                 <div>
@@ -260,9 +279,6 @@ function Conversation({
                       >
                         {m.author}
                       </button>
-                      {m.mine && (
-                        <span className={`${socialStyles.chip} ${socialStyles.chipAccent}`}>You</span>
-                      )}
                       <time dateTime={m.createdAt}>
                         {curDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                       </time>

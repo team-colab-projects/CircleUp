@@ -7,6 +7,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 import { gatewayBaseUrl, groupsClient } from '../auth/grpc';
+import { webAvatarUrl } from '../../lib/avatar-upload';
 import {
   ALLOWED_CHAT_IMAGE_TYPES,
   ChatPhotoAttachment,
@@ -185,7 +186,7 @@ export function DirectChatPanel({
         photoId,
         replyTo,
       });
-      patch(rows => rows.some(row => row.messageId === sent.messageId) ? rows : [...rows, { $typeName: "groups.v1.ChatEntry", messageId: sent.messageId, author: "You", authorId: "", body, createdAt: new Date().toISOString(), edited: false, mine: true, canDelete: true, replyTo: replyTo ?? "", quote: target?.message.body.slice(0, 120) ?? "", photoId }]);
+      patch(rows => rows.some(row => row.messageId === sent.messageId) ? rows : [...rows, { $typeName: "groups.v1.ChatEntry", messageId: sent.messageId, author: "You", authorId: "", body, createdAt: new Date().toISOString(), edited: false, mine: true, canDelete: true, replyTo: replyTo ?? "", quote: target?.message.body.slice(0, 120) ?? "", photoId, avatarKey: "", avatarColor: "" }]);
       retryRef.current = undefined;
       setTarget(undefined);
       setDraft('');
@@ -267,7 +268,11 @@ export function DirectChatPanel({
                   <button
                     type="button"
                     className={chatStyles.avatar}
-                    style={{ border: 0, cursor: onPressProfile ? 'pointer' : 'default' }}
+                    style={{
+                      border: 0,
+                      cursor: onPressProfile ? 'pointer' : 'default',
+                      ...(m.avatarColor ? { background: m.avatarColor } : {}),
+                    }}
                     aria-label={onPressProfile ? `View ${m.author}'s profile` : undefined}
                     onClick={
                       onPressProfile
@@ -275,7 +280,11 @@ export function DirectChatPanel({
                         : undefined
                     }
                   >
-                    {getInitials(m.author)}
+                    {webAvatarUrl(m.avatarKey) ? (
+                      <img src={webAvatarUrl(m.avatarKey)} alt="" />
+                    ) : (
+                      getInitials(m.author)
+                    )}
                   </button>
                 )}
                 <div>
@@ -292,11 +301,6 @@ export function DirectChatPanel({
                       >
                         {m.author}
                       </button>
-                      {m.mine && (
-                        <span className={`${socialStyles.chip} ${socialStyles.chipAccent}`}>
-                          You
-                        </span>
-                      )}
                       <time dateTime={m.createdAt}>
                         {curDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                       </time>

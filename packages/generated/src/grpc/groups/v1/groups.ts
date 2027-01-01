@@ -163,6 +163,8 @@ export interface GroupSummary {
   myRole: GroupRole;
   createdAt?: Date | undefined;
   updatedAt?: Date | undefined;
+  iconKey: string;
+  iconColor: string;
 }
 
 export interface GroupMember {
@@ -171,6 +173,8 @@ export interface GroupMember {
   displayName: string;
   role: GroupRole;
   joinedAt?: Date | undefined;
+  avatarKey: string;
+  avatarColor: string;
 }
 
 export interface GetMembershipRequest {
@@ -345,6 +349,18 @@ export interface UpdateGroupStateResponse {
   status: GroupStatus;
 }
 
+export interface UpdateGroupAppearanceRequest {
+  groupId: string;
+  iconColor?: string | undefined;
+  clearIcon: boolean;
+}
+
+export interface UpdateGroupAppearanceResponse {
+  groupId: string;
+  iconKey: string;
+  iconColor: string;
+}
+
 export interface ListMessagesRequest {
   groupId: string;
   before: string;
@@ -402,6 +418,8 @@ export interface ChatEntry {
   quote: string;
   authorId: string;
   photoId?: string | undefined;
+  avatarKey: string;
+  avatarColor: string;
 }
 
 export interface SendFriendRequestRequest {
@@ -445,6 +463,8 @@ export interface FriendEntry {
   lastMessageAt: string;
   lastSenderId: string;
   createdAt: string;
+  avatarKey: string;
+  avatarColor: string;
 }
 
 export interface ListSocialOverviewRequest {
@@ -514,6 +534,8 @@ function createBaseGroupSummary(): GroupSummary {
     myRole: 0,
     createdAt: undefined,
     updatedAt: undefined,
+    iconKey: "",
+    iconColor: "",
   };
 }
 
@@ -542,6 +564,12 @@ export const GroupSummary: MessageFns<GroupSummary> = {
     }
     if (message.updatedAt !== undefined) {
       Timestamp.encode(toTimestamp(message.updatedAt), writer.uint32(66).fork()).join();
+    }
+    if (message.iconKey !== "") {
+      writer.uint32(74).string(message.iconKey);
+    }
+    if (message.iconColor !== "") {
+      writer.uint32(82).string(message.iconColor);
     }
     return writer;
   },
@@ -623,6 +651,22 @@ export const GroupSummary: MessageFns<GroupSummary> = {
             message.updatedAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
             continue;
           }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.iconKey = reader.string();
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.iconColor = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -669,6 +713,16 @@ export const GroupSummary: MessageFns<GroupSummary> = {
         : isSet(object.updated_at)
         ? fromJsonTimestamp(object.updated_at)
         : undefined,
+      iconKey: isSet(object.iconKey)
+        ? globalThis.String(object.iconKey)
+        : isSet(object.icon_key)
+        ? globalThis.String(object.icon_key)
+        : "",
+      iconColor: isSet(object.iconColor)
+        ? globalThis.String(object.iconColor)
+        : isSet(object.icon_color)
+        ? globalThis.String(object.icon_color)
+        : "",
     };
   },
 
@@ -698,6 +752,12 @@ export const GroupSummary: MessageFns<GroupSummary> = {
     if (message.updatedAt !== undefined) {
       obj.updatedAt = message.updatedAt.toISOString();
     }
+    if (message.iconKey !== "") {
+      obj.iconKey = message.iconKey;
+    }
+    if (message.iconColor !== "") {
+      obj.iconColor = message.iconColor;
+    }
     return obj;
   },
 
@@ -714,12 +774,22 @@ export const GroupSummary: MessageFns<GroupSummary> = {
     message.myRole = object.myRole ?? 0;
     message.createdAt = object.createdAt ?? undefined;
     message.updatedAt = object.updatedAt ?? undefined;
+    message.iconKey = object.iconKey ?? "";
+    message.iconColor = object.iconColor ?? "";
     return message;
   },
 };
 
 function createBaseGroupMember(): GroupMember {
-  return { membershipId: "", userId: "", displayName: "", role: 0, joinedAt: undefined };
+  return {
+    membershipId: "",
+    userId: "",
+    displayName: "",
+    role: 0,
+    joinedAt: undefined,
+    avatarKey: "",
+    avatarColor: "",
+  };
 }
 
 export const GroupMember: MessageFns<GroupMember> = {
@@ -738,6 +808,12 @@ export const GroupMember: MessageFns<GroupMember> = {
     }
     if (message.joinedAt !== undefined) {
       Timestamp.encode(toTimestamp(message.joinedAt), writer.uint32(42).fork()).join();
+    }
+    if (message.avatarKey !== "") {
+      writer.uint32(50).string(message.avatarKey);
+    }
+    if (message.avatarColor !== "") {
+      writer.uint32(58).string(message.avatarColor);
     }
     return writer;
   },
@@ -795,6 +871,22 @@ export const GroupMember: MessageFns<GroupMember> = {
             message.joinedAt = fromTimestamp(Timestamp.decode(reader, reader.uint32()));
             continue;
           }
+          case 6: {
+            if (tag !== 50) {
+              break;
+            }
+
+            message.avatarKey = reader.string();
+            continue;
+          }
+          case 7: {
+            if (tag !== 58) {
+              break;
+            }
+
+            message.avatarColor = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -830,6 +922,16 @@ export const GroupMember: MessageFns<GroupMember> = {
         : isSet(object.joined_at)
         ? fromJsonTimestamp(object.joined_at)
         : undefined,
+      avatarKey: isSet(object.avatarKey)
+        ? globalThis.String(object.avatarKey)
+        : isSet(object.avatar_key)
+        ? globalThis.String(object.avatar_key)
+        : "",
+      avatarColor: isSet(object.avatarColor)
+        ? globalThis.String(object.avatarColor)
+        : isSet(object.avatar_color)
+        ? globalThis.String(object.avatar_color)
+        : "",
     };
   },
 
@@ -850,6 +952,12 @@ export const GroupMember: MessageFns<GroupMember> = {
     if (message.joinedAt !== undefined) {
       obj.joinedAt = message.joinedAt.toISOString();
     }
+    if (message.avatarKey !== "") {
+      obj.avatarKey = message.avatarKey;
+    }
+    if (message.avatarColor !== "") {
+      obj.avatarColor = message.avatarColor;
+    }
     return obj;
   },
 
@@ -863,6 +971,8 @@ export const GroupMember: MessageFns<GroupMember> = {
     message.displayName = object.displayName ?? "";
     message.role = object.role ?? 0;
     message.joinedAt = object.joinedAt ?? undefined;
+    message.avatarKey = object.avatarKey ?? "";
+    message.avatarColor = object.avatarColor ?? "";
     return message;
   },
 };
@@ -3988,6 +4098,234 @@ export const UpdateGroupStateResponse: MessageFns<UpdateGroupStateResponse> = {
   },
 };
 
+function createBaseUpdateGroupAppearanceRequest(): UpdateGroupAppearanceRequest {
+  return { groupId: "", iconColor: undefined, clearIcon: false };
+}
+
+export const UpdateGroupAppearanceRequest: MessageFns<UpdateGroupAppearanceRequest> = {
+  encode(message: UpdateGroupAppearanceRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    if (message.iconColor !== undefined) {
+      writer.uint32(18).string(message.iconColor);
+    }
+    if (message.clearIcon !== false) {
+      writer.uint32(24).bool(message.clearIcon);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): UpdateGroupAppearanceRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseUpdateGroupAppearanceRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.iconColor = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 24) {
+              break;
+            }
+
+            message.clearIcon = reader.bool();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): UpdateGroupAppearanceRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      iconColor: isSet(object.iconColor)
+        ? globalThis.String(object.iconColor)
+        : isSet(object.icon_color)
+        ? globalThis.String(object.icon_color)
+        : undefined,
+      clearIcon: isSet(object.clearIcon)
+        ? globalThis.Boolean(object.clearIcon)
+        : isSet(object.clear_icon)
+        ? globalThis.Boolean(object.clear_icon)
+        : false,
+    };
+  },
+
+  toJSON(message: UpdateGroupAppearanceRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.iconColor !== undefined) {
+      obj.iconColor = message.iconColor;
+    }
+    if (message.clearIcon !== false) {
+      obj.clearIcon = message.clearIcon;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<UpdateGroupAppearanceRequest>, I>>(base?: I): UpdateGroupAppearanceRequest {
+    return UpdateGroupAppearanceRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<UpdateGroupAppearanceRequest>, I>>(object: I): UpdateGroupAppearanceRequest {
+    const message = createBaseUpdateGroupAppearanceRequest();
+    message.groupId = object.groupId ?? "";
+    message.iconColor = object.iconColor ?? undefined;
+    message.clearIcon = object.clearIcon ?? false;
+    return message;
+  },
+};
+
+function createBaseUpdateGroupAppearanceResponse(): UpdateGroupAppearanceResponse {
+  return { groupId: "", iconKey: "", iconColor: "" };
+}
+
+export const UpdateGroupAppearanceResponse: MessageFns<UpdateGroupAppearanceResponse> = {
+  encode(message: UpdateGroupAppearanceResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    if (message.iconKey !== "") {
+      writer.uint32(18).string(message.iconKey);
+    }
+    if (message.iconColor !== "") {
+      writer.uint32(26).string(message.iconColor);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): UpdateGroupAppearanceResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseUpdateGroupAppearanceResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.iconKey = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.iconColor = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): UpdateGroupAppearanceResponse {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      iconKey: isSet(object.iconKey)
+        ? globalThis.String(object.iconKey)
+        : isSet(object.icon_key)
+        ? globalThis.String(object.icon_key)
+        : "",
+      iconColor: isSet(object.iconColor)
+        ? globalThis.String(object.iconColor)
+        : isSet(object.icon_color)
+        ? globalThis.String(object.icon_color)
+        : "",
+    };
+  },
+
+  toJSON(message: UpdateGroupAppearanceResponse): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.iconKey !== "") {
+      obj.iconKey = message.iconKey;
+    }
+    if (message.iconColor !== "") {
+      obj.iconColor = message.iconColor;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<UpdateGroupAppearanceResponse>, I>>(base?: I): UpdateGroupAppearanceResponse {
+    return UpdateGroupAppearanceResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<UpdateGroupAppearanceResponse>, I>>(
+    object: I,
+  ): UpdateGroupAppearanceResponse {
+    const message = createBaseUpdateGroupAppearanceResponse();
+    message.groupId = object.groupId ?? "";
+    message.iconKey = object.iconKey ?? "";
+    message.iconColor = object.iconColor ?? "";
+    return message;
+  },
+};
+
 function createBaseListMessagesRequest(): ListMessagesRequest {
   return { groupId: "", before: "", after: "" };
 }
@@ -4819,6 +5157,8 @@ function createBaseChatEntry(): ChatEntry {
     quote: "",
     authorId: "",
     photoId: undefined,
+    avatarKey: "",
+    avatarColor: "",
   };
 }
 
@@ -4856,6 +5196,12 @@ export const ChatEntry: MessageFns<ChatEntry> = {
     }
     if (message.photoId !== undefined) {
       writer.uint32(90).string(message.photoId);
+    }
+    if (message.avatarKey !== "") {
+      writer.uint32(98).string(message.avatarKey);
+    }
+    if (message.avatarColor !== "") {
+      writer.uint32(106).string(message.avatarColor);
     }
     return writer;
   },
@@ -4961,6 +5307,22 @@ export const ChatEntry: MessageFns<ChatEntry> = {
             message.photoId = reader.string();
             continue;
           }
+          case 12: {
+            if (tag !== 98) {
+              break;
+            }
+
+            message.avatarKey = reader.string();
+            continue;
+          }
+          case 13: {
+            if (tag !== 106) {
+              break;
+            }
+
+            message.avatarColor = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -5010,6 +5372,16 @@ export const ChatEntry: MessageFns<ChatEntry> = {
         : isSet(object.photo_id)
         ? globalThis.String(object.photo_id)
         : undefined,
+      avatarKey: isSet(object.avatarKey)
+        ? globalThis.String(object.avatarKey)
+        : isSet(object.avatar_key)
+        ? globalThis.String(object.avatar_key)
+        : "",
+      avatarColor: isSet(object.avatarColor)
+        ? globalThis.String(object.avatarColor)
+        : isSet(object.avatar_color)
+        ? globalThis.String(object.avatar_color)
+        : "",
     };
   },
 
@@ -5048,6 +5420,12 @@ export const ChatEntry: MessageFns<ChatEntry> = {
     if (message.photoId !== undefined) {
       obj.photoId = message.photoId;
     }
+    if (message.avatarKey !== "") {
+      obj.avatarKey = message.avatarKey;
+    }
+    if (message.avatarColor !== "") {
+      obj.avatarColor = message.avatarColor;
+    }
     return obj;
   },
 
@@ -5067,6 +5445,8 @@ export const ChatEntry: MessageFns<ChatEntry> = {
     message.quote = object.quote ?? "";
     message.authorId = object.authorId ?? "";
     message.photoId = object.photoId ?? undefined;
+    message.avatarKey = object.avatarKey ?? "";
+    message.avatarColor = object.avatarColor ?? "";
     return message;
   },
 };
@@ -5659,6 +6039,8 @@ function createBaseFriendEntry(): FriendEntry {
     lastMessageAt: "",
     lastSenderId: "",
     createdAt: "",
+    avatarKey: "",
+    avatarColor: "",
   };
 }
 
@@ -5687,6 +6069,12 @@ export const FriendEntry: MessageFns<FriendEntry> = {
     }
     if (message.createdAt !== "") {
       writer.uint32(66).string(message.createdAt);
+    }
+    if (message.avatarKey !== "") {
+      writer.uint32(74).string(message.avatarKey);
+    }
+    if (message.avatarColor !== "") {
+      writer.uint32(82).string(message.avatarColor);
     }
     return writer;
   },
@@ -5768,6 +6156,22 @@ export const FriendEntry: MessageFns<FriendEntry> = {
             message.createdAt = reader.string();
             continue;
           }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.avatarKey = reader.string();
+            continue;
+          }
+          case 10: {
+            if (tag !== 82) {
+              break;
+            }
+
+            message.avatarColor = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -5818,6 +6222,16 @@ export const FriendEntry: MessageFns<FriendEntry> = {
         : isSet(object.created_at)
         ? globalThis.String(object.created_at)
         : "",
+      avatarKey: isSet(object.avatarKey)
+        ? globalThis.String(object.avatarKey)
+        : isSet(object.avatar_key)
+        ? globalThis.String(object.avatar_key)
+        : "",
+      avatarColor: isSet(object.avatarColor)
+        ? globalThis.String(object.avatarColor)
+        : isSet(object.avatar_color)
+        ? globalThis.String(object.avatar_color)
+        : "",
     };
   },
 
@@ -5847,6 +6261,12 @@ export const FriendEntry: MessageFns<FriendEntry> = {
     if (message.createdAt !== "") {
       obj.createdAt = message.createdAt;
     }
+    if (message.avatarKey !== "") {
+      obj.avatarKey = message.avatarKey;
+    }
+    if (message.avatarColor !== "") {
+      obj.avatarColor = message.avatarColor;
+    }
     return obj;
   },
 
@@ -5863,6 +6283,8 @@ export const FriendEntry: MessageFns<FriendEntry> = {
     message.lastMessageAt = object.lastMessageAt ?? "";
     message.lastSenderId = object.lastSenderId ?? "";
     message.createdAt = object.createdAt ?? "";
+    message.avatarKey = object.avatarKey ?? "";
+    message.avatarColor = object.avatarColor ?? "";
     return message;
   },
 };
@@ -7110,6 +7532,17 @@ export const GroupsServiceService = {
       Buffer.from(UpdateGroupStateResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): UpdateGroupStateResponse => UpdateGroupStateResponse.decode(value),
   },
+  updateGroupAppearance: {
+    path: "/groups.v1.GroupsService/UpdateGroupAppearance" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: UpdateGroupAppearanceRequest): Buffer =>
+      Buffer.from(UpdateGroupAppearanceRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): UpdateGroupAppearanceRequest => UpdateGroupAppearanceRequest.decode(value),
+    responseSerialize: (value: UpdateGroupAppearanceResponse): Buffer =>
+      Buffer.from(UpdateGroupAppearanceResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): UpdateGroupAppearanceResponse => UpdateGroupAppearanceResponse.decode(value),
+  },
   acceptInvitation: {
     path: "/groups.v1.GroupsService/AcceptInvitation" as const,
     requestStream: false as const,
@@ -7219,6 +7652,7 @@ export interface GroupsServiceServer extends UntypedServiceImplementation {
   listMembers: handleUnaryCall<ListMembersRequest, ListMembersResponse>;
   updateMemberRole: handleUnaryCall<UpdateMemberRoleRequest, UpdateMemberRoleResponse>;
   updateGroupState: handleUnaryCall<UpdateGroupStateRequest, UpdateGroupStateResponse>;
+  updateGroupAppearance: handleUnaryCall<UpdateGroupAppearanceRequest, UpdateGroupAppearanceResponse>;
   acceptInvitation: handleUnaryCall<AcceptInvitationRequest, AcceptInvitationResponse>;
   declineInvitation: handleUnaryCall<DeclineInvitationRequest, DeclineInvitationResponse>;
   listInvitations: handleUnaryCall<ListInvitationsRequest, ListInvitationsResponse>;
@@ -7544,6 +7978,21 @@ export interface GroupsServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: UpdateGroupStateResponse) => void,
+  ): ClientUnaryCall;
+  updateGroupAppearance(
+    request: UpdateGroupAppearanceRequest,
+    callback: (error: ServiceError | null, response: UpdateGroupAppearanceResponse) => void,
+  ): ClientUnaryCall;
+  updateGroupAppearance(
+    request: UpdateGroupAppearanceRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: UpdateGroupAppearanceResponse) => void,
+  ): ClientUnaryCall;
+  updateGroupAppearance(
+    request: UpdateGroupAppearanceRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: UpdateGroupAppearanceResponse) => void,
   ): ClientUnaryCall;
   acceptInvitation(
     request: AcceptInvitationRequest,

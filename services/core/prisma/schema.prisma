@@ -70,6 +70,7 @@ model UserProfile {
   user User @relation(fields: [userId], references: [id], onDelete: Cascade)
   displayName String
   avatarKey String?
+  avatarColor String?
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }
@@ -144,6 +145,8 @@ model Group {
   name String
   ownerId String @db.Uuid
   status GroupStatus @default(ACTIVE)
+  iconKey String?
+  iconColor String?
   owner User @relation(fields: [ownerId], references: [id], onDelete: Restrict)
   memberships GroupMembership[]
   invitations GroupInvitation[]
@@ -403,3 +406,10 @@ model DirectMessage {
   @@index([recipientId])
 }
 
+
+model AvatarAsset {
+  id String @id @db.Uuid
+  contentType String
+  data Bytes
+  createdAt DateTime @default(now()) @db.Timestamptz(3)
+}

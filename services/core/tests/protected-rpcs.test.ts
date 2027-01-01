@@ -114,7 +114,7 @@ test('UsersService.getUser enforces self or privileged access and validates inpu
   const service = new UsersService(db, activeAccount);
 
   const self = await service.getUser({ userId: ACTOR_ID }, makeActor(['USER']));
-  assert.deepEqual(self, { userId: ACTOR_ID, displayName: 'Alice', accountStatus: 'ACTIVE' });
+  assert.deepEqual(self, { userId: ACTOR_ID, displayName: 'Alice', accountStatus: 'ACTIVE', avatarKey: '', avatarColor: '' });
 
   await assert.rejects(
     service.getUser({ userId: 'not-a-uuid' }, makeActor(['USER'])),
@@ -127,10 +127,10 @@ test('UsersService.getUser enforces self or privileged access and validates inpu
   );
 
   const asAdmin = await service.getUser({ userId: OTHER_ID }, makeActor(['ADMIN']));
-  assert.deepEqual(asAdmin, { userId: OTHER_ID, displayName: 'Bob', accountStatus: 'ACTIVE' });
+  assert.deepEqual(asAdmin, { userId: OTHER_ID, displayName: 'Bob', accountStatus: 'ACTIVE', avatarKey: '', avatarColor: '' });
 
   const asMod = await service.getUser({ userId: OTHER_ID }, makeActor(['MODERATOR']));
-  assert.deepEqual(asMod, { userId: OTHER_ID, displayName: 'Bob', accountStatus: 'ACTIVE' });
+  assert.deepEqual(asMod, { userId: OTHER_ID, displayName: 'Bob', accountStatus: 'ACTIVE', avatarKey: '', avatarColor: '' });
 
   await assert.rejects(
     service.getUser({ userId: '44444444-4444-4444-8444-444444444444' }, makeActor(['ADMIN'])),

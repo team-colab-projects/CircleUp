@@ -166,8 +166,8 @@ export class SocialService {
           OR: [{ requesterId: actor.userId }, { addresseeId: actor.userId }],
         },
         include: {
-          requester: { select: { id: true, profile: { select: { displayName: true } } } },
-          addressee: { select: { id: true, profile: { select: { displayName: true } } } },
+          requester: { select: { id: true, profile: { select: { displayName: true, avatarKey: true, avatarColor: true } } } },
+          addressee: { select: { id: true, profile: { select: { displayName: true, avatarKey: true, avatarColor: true } } } },
         },
         orderBy: { updatedAt: 'desc' },
       });
@@ -181,6 +181,8 @@ export class SocialService {
         lastMessageAt: string;
         lastSenderId: string;
         createdAt: string;
+        avatarKey: string;
+        avatarColor: string;
       }> = [];
       const incoming: typeof friends = [];
       const outgoing: typeof friends = [];
@@ -199,6 +201,8 @@ export class SocialService {
           lastMessageAt: '',
           lastSenderId: '',
           createdAt: row.createdAt.toISOString(),
+          avatarKey: peer.profile?.avatarKey ?? '',
+          avatarColor: peer.profile?.avatarColor ?? '',
         };
         if (row.status === 'ACCEPTED') {
           friends.push(entry);
@@ -274,13 +278,13 @@ export class SocialService {
             where: { pairKey: key, deletedAt: null, sequence: { gt: cursor.sequence } },
             orderBy: { sequence: 'asc' },
             take: DM_PAGE_SIZE + 1,
-            include: { sender: { select: { profile: { select: { displayName: true } } } } },
+            include: { sender: { select: { profile: { select: { displayName: true, avatarKey: true, avatarColor: true } } } } },
           })
         : await tx.directMessage.findMany({
             where: { pairKey: key, deletedAt: null, sequence: cursor ? { lt: cursor.sequence } : undefined },
             orderBy: { sequence: 'desc' },
             take: DM_PAGE_SIZE + 1,
-            include: { sender: { select: { profile: { select: { displayName: true } } } } },
+            include: { sender: { select: { profile: { select: { displayName: true, avatarKey: true, avatarColor: true } } } } },
           });
       const page = after ? rows.slice(0, DM_PAGE_SIZE) : rows.slice(0, DM_PAGE_SIZE).reverse();
       const replyIds = page.flatMap(row => row.replyTo ? [row.replyTo] : []);
@@ -297,6 +301,8 @@ export class SocialService {
           photoId: row.photoId ?? undefined,
           authorId: row.senderId,
           author: row.sender.profile?.displayName || 'CircleUp user',
+          avatarKey: row.sender.profile?.avatarKey ?? '',
+          avatarColor: row.sender.profile?.avatarColor ?? '',
           createdAt: row.createdAt.toISOString(),
           edited: Boolean(row.editedAt),
           mine: row.senderId === actor.userId,

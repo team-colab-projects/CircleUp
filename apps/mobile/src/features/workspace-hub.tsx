@@ -31,6 +31,7 @@ import {
   type GroupCustomization,
   type ProfileCustomization,
 } from './customization-store';
+import { deleteMobileSharedIcon, mobileAvatarUrl, uploadMobileSharedIcon } from './avatar-upload';
 import { ConnectError } from '@connectrpc/connect';
 import { CircleChat } from './groups/circle-chat';
 import { GroupsScreen } from './groups/groups-screen';
@@ -334,6 +335,11 @@ export function WorkspaceHub({
       .then(me => {
         if (me.userId) setCurrentUserId(me.userId);
         if (me.displayName?.trim()) setUserName(me.displayName.trim());
+        setProfileCustom(prev => ({
+          ...prev,
+          avatarUri: mobileAvatarUrl(me.avatarKey),
+          avatarColor: me.avatarColor || prev.avatarColor,
+        }));
       })
       .catch(() => undefined);
     void loadSocial(controller.signal);
@@ -434,18 +440,29 @@ export function WorkspaceHub({
   );
   useEffect(() => {
     if (!currentUserId) return;
-    void loadProfileCustomization(currentUserId).then(setProfileCustom);
+    void loadProfileCustomization(currentUserId).then(local => {
+      setProfileCustom(prev => ({
+        ...local,
+        avatarUri: prev.avatarUri,
+        avatarColor: prev.avatarColor || local.avatarColor,
+      }));
+    });
   }, [currentUserId]);
 
   useEffect(() => {
     if (!groups.length) return;
     let active = true;
     void Promise.all(
-      groups.map(async g => [g.groupId, await loadGroupCustomization(g.groupId)] as const),
+      groups.map(async g => [g.groupId, await loadGroupCustomization(g.groupId), g] as const),
     ).then(entries => {
       if (!active) return;
       const map: Record<string, GroupCustomization> = {};
-      for (const [id, data] of entries) map[id] = data;
+      for (const [id, data, g] of entries) {
+        map[id] = {
+          iconUri: mobileAvatarUrl(g.iconKey),
+          iconColor: g.iconColor || data.iconColor,
+        };
+      }
       setGroupCustomMap(map);
     });
     return () => {
@@ -455,19 +472,29 @@ export function WorkspaceHub({
 
   async function pickGroupIcon() {
     if (!selectedGroupId) return;
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.85,
-    });
-    if (picked.canceled || !picked.assets[0]) return;
-    const next: GroupCustomization = {
-      ...(groupCustomMap[selectedGroupId] ?? {}),
-      iconUri: picked.assets[0].uri,
-    };
-    setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
-    await saveGroupCustomization(selectedGroupId, next);
+    try {
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+      });
+      if (picked.canceled || !picked.assets[0]) return;
+      const asset = picked.assets[0];
+      const iconKey = await uploadMobileSharedIcon(asset.uri, accessToken, {
+        groupId: selectedGroupId,
+        mimeType: asset.mimeType,
+      });
+      const next: GroupCustomization = {
+        ...(groupCustomMap[selectedGroupId] ?? {}),
+        iconUri: mobileAvatarUrl(iconKey),
+      };
+      setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
+      setGroups(prev => prev.map(g => (g.groupId === selectedGroupId ? { ...g, iconKey } : g)));
+      await saveGroupCustomization(selectedGroupId, next);
+    } catch (reason) {
+      setFriendError(reason instanceof Error ? reason.message : 'Could not upload group icon.');
+    }
   }
 
   async function setGroupIconColor(hex: string) {
@@ -478,16 +505,31 @@ export function WorkspaceHub({
     };
     setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
     await saveGroupCustomization(selectedGroupId, next);
+    try {
+      await groupsClient.updateGroupAppearance(
+        { groupId: selectedGroupId, iconColor: hex },
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+      );
+      setGroups(prev => prev.map(g => (g.groupId === selectedGroupId ? { ...g, iconColor: hex } : g)));
+    } catch {
+      // Keep local preview if offline.
+    }
   }
 
   async function clearGroupIcon() {
     if (!selectedGroupId) return;
-    const next: GroupCustomization = {
-      ...(groupCustomMap[selectedGroupId] ?? {}),
-      iconUri: undefined,
-    };
-    setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
-    await saveGroupCustomization(selectedGroupId, next);
+    try {
+      await deleteMobileSharedIcon(accessToken, selectedGroupId);
+      const next: GroupCustomization = {
+        ...(groupCustomMap[selectedGroupId] ?? {}),
+        iconUri: undefined,
+      };
+      setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
+      setGroups(prev => prev.map(g => (g.groupId === selectedGroupId ? { ...g, iconKey: '' } : g)));
+      await saveGroupCustomization(selectedGroupId, next);
+    } catch (reason) {
+      setFriendError(reason instanceof Error ? reason.message : 'Could not remove group icon.');
+    }
   }
 
   const showingHome = menuScope === 'home' || !selectedGroupId;
@@ -828,7 +870,7 @@ export function WorkspaceHub({
                     </Text>
                     {social.incoming.map(req => (
                       <View key={req.friendshipId} style={hubStyles.requestRow}>
-                        <DiscordAvatar name={req.displayName} size={34} />
+                        <DiscordAvatar name={req.displayName} size={34} imageUri={mobileAvatarUrl(req.avatarKey)} color={req.avatarColor || undefined} />
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text numberOfLines={1} style={hubStyles.circleRowName}>
                             {req.displayName}
@@ -859,7 +901,7 @@ export function WorkspaceHub({
                     ))}
                     {social.outgoing.map(req => (
                       <View key={req.friendshipId} style={hubStyles.requestRow}>
-                        <DiscordAvatar name={req.displayName} size={34} />
+                        <DiscordAvatar name={req.displayName} size={34} imageUri={mobileAvatarUrl(req.avatarKey)} color={req.avatarColor || undefined} />
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text numberOfLines={1} style={hubStyles.circleRowName}>
                             {req.displayName}
@@ -907,6 +949,8 @@ export function WorkspaceHub({
                       <DiscordAvatar
                         name={f.displayName}
                         size={36}
+                        imageUri={mobileAvatarUrl(f.avatarKey)}
+                        color={f.avatarColor || undefined}
                         selected={selected}
                         online
                         dotBorderColor={mobileColors.surface}

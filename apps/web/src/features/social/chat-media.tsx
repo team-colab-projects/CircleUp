@@ -198,7 +198,12 @@ export function ChatPhotoAttachment({
           </button>
         </div>
         {viewerOpen && (
-          <div className={styles.viewerBody}>
+          <div
+            className={styles.viewerBody}
+            onClick={event => {
+              if (event.target === event.currentTarget) setViewerOpen(false);
+            }}
+          >
             <img src={fullUrl} alt="Shared photo full size" className={styles.viewerImg} referrerPolicy="no-referrer" />
           </div>
         )}

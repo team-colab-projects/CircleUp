@@ -70,7 +70,11 @@ export function Photos({ active = true }: { active?: boolean }) {
 
   const admin = myRole === 1 || myRole === 2;
   const album = albums.find(item => item.albumId === albumId);
-  const selected = rows.find(photo => photo.assetId === focus);
+  const sortedRows = [...rows].sort((a, b) => Number(b.isCover) - Number(a.isCover));
+  const selectedIndex = sortedRows.findIndex(photo => photo.assetId === focus);
+  const selected = selectedIndex >= 0 ? sortedRows[selectedIndex] : undefined;
+  const prevPhoto = selectedIndex > 0 ? sortedRows[selectedIndex - 1] : undefined;
+  const nextPhoto = selectedIndex >= 0 && selectedIndex < sortedRows.length - 1 ? sortedRows[selectedIndex + 1] : undefined;
   const hasPendingVariants = rows.some(
     photo =>
       photo.contentType.startsWith('image/') &&
@@ -406,29 +410,33 @@ export function Photos({ active = true }: { active?: boolean }) {
           )}
         </Box>
       ))}
-      {selected && (
-        <Box kind="card">
-          <Photo
-            full
-            url={
-              selected.contentType.startsWith('video/')
-                ? selected.url
-                : selected.previewUrl ||
-                  selected.thumbnail ||
-                  transfers.find(item => item.assetId === selected.assetId)?.file.previewUri ||
-                  (selected.processingStatus === 'FAILED' ? selected.url : '')
-            }
-            placeholder={
-              selected.thumbnail || transfers.find(item => item.assetId === selected.assetId)?.file.previewUri
-            }
-            contentType={selected.contentType}
-            label="Close preview"
-            on={() => setFocus('')}
-          />
-          {selected.processingStatus === 'FAILED' && (
-            <Label kind="muted">Preview generation failed. You can still view or download the original.</Label>
-          )}
-          <Box kind="row">
+      {selected && (() => {
+        const mediaContent = (
+          <>
+            <Photo
+              full
+              url={
+                selected.contentType.startsWith('video/')
+                  ? selected.url
+                  : selected.previewUrl ||
+                    selected.thumbnail ||
+                    transfers.find(item => item.assetId === selected.assetId)?.file.previewUri ||
+                    (selected.processingStatus === 'FAILED' ? selected.url : '')
+              }
+              placeholder={
+                selected.thumbnail || transfers.find(item => item.assetId === selected.assetId)?.file.previewUri
+              }
+              contentType={selected.contentType}
+              label="Close preview"
+              on={() => setFocus('')}
+            />
+            {selected.processingStatus === 'FAILED' && (
+              <Label kind="muted">Preview generation failed. You can still view or download the original.</Label>
+            )}
+          </>
+        );
+        const mediaActions = (
+          <>
             <Button label="Original" on={() => ui.download?.(selected.url)} />
             {admin && !!selected.albumId && !selected.isCover && !selected.contentType.startsWith('video/') && (
               <Button
@@ -454,19 +462,37 @@ export function Photos({ active = true }: { active?: boolean }) {
                     if (!(await ui.confirm('Permanently delete this item for everyone?'))) return;
                     const request = { assetId: selected.assetId };
                     await api.write('delete', request, options => api.media.deletePhoto(request, options));
+                    setFocus('');
                     await Promise.all([loadPhotos(albumId), loadAlbums()]);
                     return 'Item deleted.';
                   })
                 }
               />
             )}
+          </>
+        );
+        if (ui.Lightbox) {
+          return (
+            <ui.Lightbox
+              open
+              onClose={() => setFocus('')}
+              onPrev={prevPhoto ? () => openPhoto(prevPhoto) : undefined}
+              onNext={nextPhoto ? () => openPhoto(nextPhoto) : undefined}
+              actions={mediaActions}
+            >
+              {mediaContent}
+            </ui.Lightbox>
+          );
+        }
+        return (
+          <Box kind="card">
+            {mediaContent}
+            <Box kind="row">{mediaActions}</Box>
           </Box>
-        </Box>
-      )}
+        );
+      })()}
       <Box kind="gallery">
-        {[...rows]
-          .sort((a, b) => Number(b.isCover) - Number(a.isCover))
-          .map(photo => (
+        {sortedRows.map(photo => (
             <Photo
               key={photo.assetId}
               url={

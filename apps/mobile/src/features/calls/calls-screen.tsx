@@ -618,17 +618,21 @@ export function CallsScreen({
         }
       }
 
-      const ringing = res.calls.find(
-        c =>
-          (c.status === CallStatus.PENDING || c.status === CallStatus.ACTIVE) &&
-          c.callId !== activeCallId && !dismissed.includes(c.callId) &&
-          (!currentUserId || c.createdById !== currentUserId),
-      );
+      const ringing = peerId
+        ? res.calls.find(
+            c =>
+              c.status === CallStatus.PENDING &&
+              c.directRecipientId === currentUserId &&
+              c.callId !== activeCallId && !dismissed.includes(c.callId) &&
+              (!currentUserId || c.createdById !== currentUserId),
+          )
+        : undefined;
       if (ringing && onIncomingCall) {
         onIncomingCall({
           callId: ringing.callId,
           groupId: ringing.groupId,
           groupName,
+          peerId,
           callerLabel: memberNames[ringing.createdById] || ringing.createdById.slice(0, 8),
           type: ringing.type,
         });

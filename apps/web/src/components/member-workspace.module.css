@@ -5,10 +5,12 @@
   background: var(--bg-main);
 }
 .serverNavigation {
+  position: relative;
   min-height: 0;
   display: grid;
   grid-template-columns: 66px minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr) auto;
+  background: var(--bg-dock);
 }
 .circleRail {
   background: var(--bg-dock);
@@ -84,7 +86,6 @@
   border-top: 1px solid #555863;
 }
 .createCircle {
-  margin-top: auto;
   color: #6dd89d;
 }
 .createCircle:hover {
@@ -101,6 +102,9 @@
   min-width: 0;
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: 50px minmax(0, 1fr);
+  border-top-left-radius: 12px;
+  border-bottom-left-radius: 12px;
+  overflow: hidden;
 }
 .channelHeading,
 .conversationHeader {
@@ -433,16 +437,21 @@
 
 .userDock {
   grid-column: 1 / -1;
+  position: relative;
+  z-index: 4;
   display: flex;
   align-items: center;
   gap: 4px;
-  padding: 8px;
-  border: 0;
-  border-top: 1px solid var(--divider);
+  margin: 8px;
+  padding: 8px 10px;
+  border: 1px solid var(--divider);
+  border-radius: 12px;
   background: var(--bg-user);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.24);
   color: var(--ink);
   text-align: left;
   cursor: pointer;
+  transition: background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease;
 }
 .userDock:hover,
 .userDock[aria-current="page"] {

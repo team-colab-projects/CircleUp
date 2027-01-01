@@ -259,3 +259,4 @@ export { useConversation, mergeLatest, mergeAfter, type ChatRealtimeConfig } fro
 export { GroupPrefetch, pollKey, pollIdsKey } from './prefetch';
 
 export { loadBatchedPhoto, clearPhotoBatchCache } from './photo-batch';
+export { avatarUrlFor } from './avatar';

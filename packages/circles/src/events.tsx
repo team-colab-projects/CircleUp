@@ -74,8 +74,11 @@ export function Events({ active = true }: { active?: boolean }) {
     setLoading(true);
     setLoadError(false);
     try {
-      const request = () => api.events.listEvents({ groupId: group.groupId, cursor: page }, { ...api.read, signal });
-      const data = !page && cache ? await cache.fetch(key, request) : await request();
+      // Keep the shared cached query un-aborted so StrictMode remounts and GroupPrefetch
+      // deduplication never reject another subscriber's in-flight request with AbortError.
+      const data = !page && cache
+        ? await cache.fetch(key, () => api.events.listEvents({ groupId: group.groupId, cursor: '' }, api.read))
+        : await api.events.listEvents({ groupId: group.groupId, cursor: page }, { ...api.read, signal });
       if (signal?.aborted) return;
       setItems(previous => {
         const merged = new Map((page ? previous : []).map(event => [event.eventId, event]));

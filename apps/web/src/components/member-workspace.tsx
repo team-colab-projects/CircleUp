@@ -22,13 +22,13 @@ import { CreateJoinGroupModal } from '../features/groups/create-join-modal';
 import { DirectChatPanel } from '../features/social/direct-chat-panel';
 import {
   CUSTOM_SWATCHES,
-  fileToDataUrl,
   loadGroupCustomization,
   loadProfileCustomization,
   saveGroupCustomization,
   type GroupCustomization,
   type ProfileCustomization,
 } from '../lib/customization-store';
+import { deleteSharedIcon, uploadSharedIcon, webAvatarUrl } from '../lib/avatar-upload';
 import socialStyles from '../features/social/social.module.css';
 import { LocationPanel } from '../features/location/location-panel';
 import { CallsPanel, type IncomingCallEvent } from '../features/calls/calls-panel';
@@ -439,6 +439,14 @@ export function MemberWorkspace({
           setCurrentUserId(account.userId);
         }
         setProfileName(account.displayName || account.email);
+        setProfileCustom(prev => {
+          const local = account.userId ? loadProfileCustomization(account.userId) : prev;
+          return {
+            ...local,
+            avatarDataUrl: webAvatarUrl(account.avatarKey),
+            avatarColor: account.avatarColor || local.avatarColor,
+          };
+        });
       })
       .catch(() => undefined);
     notificationsClient
@@ -555,12 +563,23 @@ export function MemberWorkspace({
 
   useEffect(() => {
     if (!currentUserId) return;
-    setProfileCustom(loadProfileCustomization(currentUserId));
+    const local = loadProfileCustomization(currentUserId);
+    setProfileCustom(prev => ({
+      ...local,
+      avatarDataUrl: prev.avatarDataUrl,
+      avatarColor: prev.avatarColor || local.avatarColor,
+    }));
   }, [currentUserId]);
 
   useEffect(() => {
     const map: Record<string, GroupCustomization> = {};
-    for (const g of groups) map[g.groupId] = loadGroupCustomization(g.groupId);
+    for (const g of groups) {
+      const local = loadGroupCustomization(g.groupId);
+      map[g.groupId] = {
+        iconDataUrl: webAvatarUrl(g.iconKey),
+        iconColor: g.iconColor || local.iconColor,
+      };
+    }
     setGroupCustomMap(map);
   }, [groups]);
 
@@ -573,17 +592,23 @@ export function MemberWorkspace({
 
   async function handleGroupIconUpload(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !selectedGroupId) return;
-    const dataUrl = await fileToDataUrl(file);
-    const next: GroupCustomization = {
-      ...(groupCustomMap[selectedGroupId] ?? {}),
-      iconDataUrl: dataUrl,
-    };
-    setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
-    saveGroupCustomization(selectedGroupId, next);
+    try {
+      const iconKey = await uploadSharedIcon(file, selectedGroupId);
+      const next: GroupCustomization = {
+        ...(groupCustomMap[selectedGroupId] ?? {}),
+        iconDataUrl: webAvatarUrl(iconKey),
+      };
+      setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
+      setGroups(prev => prev.map(g => (g.groupId === selectedGroupId ? { ...g, iconKey } : g)));
+      saveGroupCustomization(selectedGroupId, next);
+    } catch (reason) {
+      window.alert(reason instanceof Error ? reason.message : 'Could not upload group icon.');
+    }
   }
 
-  function setGroupIconColor(hex: string) {
+  async function setGroupIconColor(hex: string) {
     if (!selectedGroupId) return;
     const next: GroupCustomization = {
       ...(groupCustomMap[selectedGroupId] ?? {}),
@@ -591,16 +616,28 @@ export function MemberWorkspace({
     };
     setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
     saveGroupCustomization(selectedGroupId, next);
+    try {
+      await groupsClient.updateGroupAppearance({ groupId: selectedGroupId, iconColor: hex });
+      setGroups(prev => prev.map(g => (g.groupId === selectedGroupId ? { ...g, iconColor: hex } : g)));
+    } catch (reason) {
+      window.alert(ConnectError.from(reason).rawMessage || 'Could not update group color.');
+    }
   }
 
-  function clearGroupIcon() {
+  async function clearGroupIcon() {
     if (!selectedGroupId) return;
-    const next: GroupCustomization = {
-      ...(groupCustomMap[selectedGroupId] ?? {}),
-      iconDataUrl: undefined,
-    };
-    setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
-    saveGroupCustomization(selectedGroupId, next);
+    try {
+      await deleteSharedIcon(selectedGroupId);
+      const next: GroupCustomization = {
+        ...(groupCustomMap[selectedGroupId] ?? {}),
+        iconDataUrl: undefined,
+      };
+      setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
+      setGroups(prev => prev.map(g => (g.groupId === selectedGroupId ? { ...g, iconKey: '' } : g)));
+      saveGroupCustomization(selectedGroupId, next);
+    } catch (reason) {
+      window.alert(reason instanceof Error ? reason.message : 'Could not remove group icon.');
+    }
   }
 
   const showingHome = menuScope === 'home' || !selectedGroupId;
@@ -872,8 +909,16 @@ export function MemberWorkspace({
                     </h2>
                     {social.incoming.map(req => (
                       <div key={req.friendshipId} className={styles.memberRow} style={{ background: 'var(--bg-user)', borderRadius: 8, marginBottom: 4 }}>
-                        <span className={styles.avatar} aria-hidden="true">
-                          {getInitials(req.displayName)}
+                        <span
+                          className={styles.avatar}
+                          style={{ ...(req.avatarColor ? { background: req.avatarColor } : {}), overflow: 'hidden' }}
+                          aria-hidden="true"
+                        >
+                          {webAvatarUrl(req.avatarKey) ? (
+                            <img src={webAvatarUrl(req.avatarKey)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : (
+                            getInitials(req.displayName)
+                          )}
                         </span>
                         <div className={styles.dmRowText}>
                           <strong>{req.displayName}</strong>
@@ -901,8 +946,16 @@ export function MemberWorkspace({
                     ))}
                     {social.outgoing.map(req => (
                       <div key={req.friendshipId} className={styles.memberRow} style={{ background: 'var(--bg-user)', borderRadius: 8, marginBottom: 4 }}>
-                        <span className={styles.avatar} aria-hidden="true">
-                          {getInitials(req.displayName)}
+                        <span
+                          className={styles.avatar}
+                          style={{ ...(req.avatarColor ? { background: req.avatarColor } : {}), overflow: 'hidden' }}
+                          aria-hidden="true"
+                        >
+                          {webAvatarUrl(req.avatarKey) ? (
+                            <img src={webAvatarUrl(req.avatarKey)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                          ) : (
+                            getInitials(req.displayName)
+                          )}
                         </span>
                         <div className={styles.dmRowText}>
                           <strong>{req.displayName}</strong>
@@ -938,8 +991,16 @@ export function MemberWorkspace({
                       aria-current={view === 'dm' && activeDm?.peerId === f.userId ? 'page' : undefined}
                       onClick={() => openDm(f.userId, f.displayName)}
                     >
-                      <span className={styles.avatar} aria-hidden="true">
-                        {getInitials(f.displayName)}
+                      <span
+                        className={styles.avatar}
+                        style={{ ...(f.avatarColor ? { background: f.avatarColor } : {}), overflow: 'hidden' }}
+                        aria-hidden="true"
+                      >
+                        {webAvatarUrl(f.avatarKey) ? (
+                          <img src={webAvatarUrl(f.avatarKey)} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+                        ) : (
+                          getInitials(f.displayName)
+                        )}
                         <i className={styles.onlineDot} />
                       </span>
                       <span className={styles.dmRowText}>
@@ -1228,7 +1289,7 @@ export function MemberWorkspace({
                 <input type="file" accept="image/*" hidden onChange={e => void handleGroupIconUpload(e)} />
               </label>
               {groupCustomMap[selectedGroupId]?.iconDataUrl && (
-                <button type="button" className={socialStyles.dangerBtn} onClick={clearGroupIcon}>
+                <button type="button" className={socialStyles.dangerBtn} onClick={() => void clearGroupIcon()}>
                   Remove image
                 </button>
               )}
@@ -1243,7 +1304,7 @@ export function MemberWorkspace({
                 <button
                   key={hex}
                   type="button"
-                  onClick={() => setGroupIconColor(hex)}
+                  onClick={() => void setGroupIconColor(hex)}
                   style={{
                     width: 30,
                     height: 30,
@@ -1371,6 +1432,8 @@ export function MemberWorkspace({
                 key={selectedGroupId}
                 groupId={selectedGroupId}
                 groupName={activeGroup?.name || selectedGroupName}
+                myAvatarDataUrl={profileCustom.avatarDataUrl}
+                myAvatarColor={profileCustom.avatarColor}
                 onPressProfile={target => setProfileTarget(target)}
               />
             ) : view === 'members' ? (
@@ -1417,6 +1480,8 @@ export function MemberWorkspace({
                   <GroupChatPanel
                     groupId={selectedGroupId}
                     groupName={activeGroup?.name || selectedGroupName}
+                    myAvatarDataUrl={profileCustom.avatarDataUrl}
+                    myAvatarColor={profileCustom.avatarColor}
                     onPressProfile={setProfileTarget}
                   />
                 )}

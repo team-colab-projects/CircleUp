@@ -4,6 +4,7 @@ import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 import { ConnectError } from '@connectrpc/connect';
 import { GroupRole, type FriendEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 import { groupsClient } from '../auth/grpc';
+import { mobileAvatarUrl } from '../avatar-upload';
 import { DiscordAvatar } from '../../components/discord-ui';
 import { mobileColors } from '../mobile-styles';
 
@@ -12,6 +13,8 @@ export interface ProfileTarget {
   displayName: string;
   role?: GroupRole;
   isMe?: boolean;
+  avatarKey?: string;
+  avatarColor?: string;
 }
 
 export interface SocialSnapshot {
@@ -90,6 +93,8 @@ export function MemberProfileModal({
               <DiscordAvatar
                 name={member.displayName}
                 size={76}
+                imageUri={mobileAvatarUrl(member.avatarKey)}
+                color={member.avatarColor || undefined}
                 online
                 dotBorderColor={mobileColors.surface}
               />

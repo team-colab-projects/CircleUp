@@ -1,0 +1,2 @@
+# False positive: SecureStore key name ('circleup.permissions.v1'), not a secret.
+dfecbef848816d90f23b9561aa26547626f54298:apps/mobile/src/features/notifications/mobile-push.ts:generic-api-key:15

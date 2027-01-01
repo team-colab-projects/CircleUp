@@ -52,12 +52,12 @@ export class ChatService {
         ? await tx.chatMessage.findMany({
             where: { ...visible, sequence: { gt: cursor.sequence } },
             orderBy: { sequence: 'asc' }, take: pageSize + 1,
-            include: { author: { select: { profile: { select: { displayName: true } } } } },
+            include: { author: { select: { profile: { select: { displayName: true, avatarKey: true, avatarColor: true } } } } },
           })
         : await tx.chatMessage.findMany({
             where: { ...visible, sequence: cursor ? { lt: cursor.sequence } : undefined },
             orderBy: { sequence: 'desc' }, take: pageSize + 1,
-            include: { author: { select: { profile: { select: { displayName: true } } } } },
+            include: { author: { select: { profile: { select: { displayName: true, avatarKey: true, avatarColor: true } } } } },
           });
       const page = after ? rows.slice(0, pageSize) : rows.slice(0, pageSize).reverse();
       const ids = page.flatMap(row => row.replyTo ? [row.replyTo] : []);
@@ -71,6 +71,8 @@ export class ChatService {
           messageId: row.id, body: row.body, authorId: row.authorId,
           photoId: row.photoId ?? undefined,
           author: row.author.profile?.displayName || 'CircleUp user',
+          avatarKey: row.author.profile?.avatarKey ?? '',
+          avatarColor: row.author.profile?.avatarColor ?? '',
           createdAt: row.createdAt.toISOString(), edited: row.edited,
           mine: row.authorId === actor.userId,
           canDelete: moderator || row.authorId === actor.userId,

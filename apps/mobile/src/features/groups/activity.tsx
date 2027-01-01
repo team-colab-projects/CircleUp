@@ -1,5 +1,5 @@
 import { Circles, type ActivitySection, type Kit } from '@circleup/circles';
-import { Alert, Image, Linking, Pressable, Text, TextInput, View } from 'react-native';
+import { Alert, Linking, Modal, Pressable, Text, TextInput, View } from 'react-native';
 import { Image as ExpoImage } from 'expo-image';
 import { pickMedia, pickAlbumMedia } from './pick-media';
 import { randomUUID } from 'expo-crypto';
@@ -231,38 +231,39 @@ const ui: Kit = {
     </View>
   ),
   Photo: ({ label, url, on, full, contentType, placeholder }) => contentType?.startsWith('video/') && full ? (
-    <View style={{ gap: 10 }}>
-      <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}
-        onPress={() => void Linking.openURL(url).catch(() => Alert.alert('Unable to open video', 'Refresh the album and try again.'))}>
-        <Text style={{ color: mobileColors.link }}>Open video in browser</Text>
-      </Pressable>
-      <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }} onPress={on}>
-        <Text style={{ color: mobileColors.ink }}>Close preview</Text>
-      </Pressable>
-    </View>
+    <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center', padding: 12, backgroundColor: mobileColors.surface, borderRadius: 10 }}
+      onPress={() => void Linking.openURL(url).catch(() => Alert.alert('Unable to open video', 'Refresh the album and try again.'))}>
+      <Text style={{ color: mobileColors.link, fontWeight: '600' }}>Open video in browser</Text>
+    </Pressable>
   ) : contentType?.startsWith('video/') ? (
     <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={on}
       style={{ width: '32.4%', aspectRatio: 1,
         alignItems: 'center', justifyContent: 'center', backgroundColor: mobileColors.input, borderRadius: 8 }}>
       <Text style={{ color: mobileColors.link }}>Video</Text>
     </Pressable>
+  ) : full ? (
+    <ExpoImage
+      source={url ? { uri: url } : undefined}
+      placeholder={placeholder ? { uri: placeholder } : undefined}
+      cachePolicy="memory-disk"
+      contentFit="contain"
+      style={{ width: '100%', height: '100%', maxHeight: 540 }}
+    />
   ) : (
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
       onPress={on}
-      style={{ width: full ? '100%' : '32.4%' }}
+      style={{ width: '32.4%' }}
     >
       <ExpoImage
         source={url ? { uri: url } : undefined}
         placeholder={placeholder ? { uri: placeholder } : undefined}
         cachePolicy="memory-disk"
-        contentFit={full ? 'contain' : 'cover'}
-        style={{ width: '100%', aspectRatio: full ? 0.9 : 1, borderRadius: 6 }}
+        contentFit="cover"
+        style={{ width: '100%', aspectRatio: 1, borderRadius: 6 }}
       />
-      {full ? (
-        <Text style={{ color: mobileColors.ink }}>Close photo</Text>
-      ) : label.startsWith('Album') ? (
+      {label.startsWith('Album') ? (
         <Text
           style={{
             position: 'absolute',
@@ -277,6 +278,50 @@ const ui: Kit = {
         </Text>
       ) : null}
     </Pressable>
+  ),
+  Lightbox: ({ open, onClose, onPrev, onNext, actions, children }) => (
+    <Modal visible={open} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.92)', paddingTop: 44, paddingBottom: 24, paddingHorizontal: 12 }}>
+        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', marginBottom: 8 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Close photo viewer"
+            onPress={onClose}
+            style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: 'rgba(30,31,34,0.9)', alignItems: 'center', justifyContent: 'center' }}
+          >
+            <Text style={{ color: '#fff', fontSize: 18 }}>✕</Text>
+          </Pressable>
+        </View>
+        <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center' }}>
+          {children}
+          {onPrev ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Previous photo"
+              onPress={onPrev}
+              style={{ position: 'absolute', left: 0, width: 40, height: 40, borderRadius: 10, backgroundColor: 'rgba(30,31,34,0.85)', alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Text style={{ color: '#fff', fontSize: 20 }}>←</Text>
+            </Pressable>
+          ) : null}
+          {onNext ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Next photo"
+              onPress={onNext}
+              style={{ position: 'absolute', right: 0, width: 40, height: 40, borderRadius: 10, backgroundColor: 'rgba(30,31,34,0.85)', alignItems: 'center', justifyContent: 'center' }}
+            >
+              <Text style={{ color: '#fff', fontSize: 20 }}>→</Text>
+            </Pressable>
+          ) : null}
+        </View>
+        {actions ? (
+          <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'center', gap: 8, marginTop: 12 }}>
+            {actions}
+          </View>
+        ) : null}
+      </View>
+    </Modal>
   ),
   confirm: (message) =>
     new Promise((resolve) =>

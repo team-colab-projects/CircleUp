@@ -3,6 +3,7 @@ import * as ImagePicker from 'expo-image-picker';
 import { useEffect, useState } from 'react';
 import { Alert, Pressable, StyleSheet, Text, TextInput, View } from 'react-native';
 import { identityClient } from '../auth/grpc';
+import { deleteMobileSharedIcon, mobileAvatarUrl, uploadMobileSharedIcon } from '../avatar-upload';
 import { NotificationPreferences } from './notification-preferences';
 import { Safety } from './safety';
 import {
@@ -48,7 +49,13 @@ export function AccountDetails({
           setAccount(result);
           setName(result.displayName);
           const saved = await loadProfileCustomization(result.userId);
-          if (!controller.signal.aborted) setCustom(saved);
+          if (!controller.signal.aborted) {
+            setCustom({
+              ...saved,
+              avatarUri: mobileAvatarUrl(result.avatarKey),
+              avatarColor: result.avatarColor || saved.avatarColor,
+            });
+          }
         }
       } catch (reason) {
         if (!controller.signal.aborted) {
@@ -61,34 +68,53 @@ export function AccountDetails({
   }, [accessToken, attempt]);
 
   async function pickAvatarPhoto() {
+    if (!account) return;
     try {
       const picked = await ImagePicker.launchImageLibraryAsync({
         mediaTypes: ['images'],
         allowsEditing: true,
         aspect: [1, 1],
-        quality: 0.85,
+        quality: 0.7,
       });
       if (picked.canceled || !picked.assets[0]) return;
-      const next: ProfileCustomization = { ...custom, avatarUri: picked.assets[0].uri };
+      setSaving(true);
+      setSaveError('');
+      setSaveMessage('');
+      const asset = picked.assets[0];
+      const avatarKey = await uploadMobileSharedIcon(asset.uri, accessToken, {
+        mimeType: asset.mimeType,
+      });
+      const next: ProfileCustomization = { ...custom, avatarUri: mobileAvatarUrl(avatarKey) };
       setCustom(next);
-      if (account) {
-        await saveProfileCustomization(account.userId, next);
-        onProfileChange?.(name.trim() || account.displayName, next);
-      }
+      setAccount(prev => prev && { ...prev, avatarKey });
+      await saveProfileCustomization(account.userId, next);
+      onProfileChange?.(name.trim() || account.displayName, next);
       setSaveMessage('Profile icon updated.');
-    } catch {
-      setSaveError('Unable to pick profile image.');
+    } catch (reason) {
+      setSaveError(reason instanceof Error ? reason.message : 'Unable to upload profile image.');
+    } finally {
+      setSaving(false);
     }
   }
 
   async function removeAvatarPhoto() {
-    const next: ProfileCustomization = { ...custom, avatarUri: undefined };
-    setCustom(next);
-    if (account) {
+    if (!account) return;
+    setSaving(true);
+    setSaveError('');
+    setSaveMessage('');
+    try {
+      await deleteMobileSharedIcon(accessToken);
+      const next: ProfileCustomization = { ...custom, avatarUri: undefined };
+      setCustom(next);
+      setAccount(prev => prev && { ...prev, avatarKey: undefined });
       await saveProfileCustomization(account.userId, next);
       onProfileChange?.(name.trim() || account.displayName, next);
+      setSaveMessage('Profile icon removed.');
+    } catch (reason) {
+      setSaveError(reason instanceof Error ? reason.message : 'Unable to remove profile image.');
+    } finally {
+      setSaving(false);
     }
-    setSaveMessage('Profile icon removed.');
   }
 
   async function save() {
@@ -98,13 +124,19 @@ export function AccountDetails({
     setSaveMessage('');
     try {
       let nextName = account.displayName;
-      if (name.trim() && name.trim() !== account.displayName) {
+      const trimmedName = name.trim();
+      const nameChanged = Boolean(trimmedName && trimmedName !== account.displayName);
+      const colorChanged = (custom.avatarColor ?? '') !== (account.avatarColor ?? '');
+      if (nameChanged || colorChanged) {
         const result = await identityClient.updateProfile(
-          { displayName: name.trim() },
+          {
+            ...(nameChanged ? { displayName: trimmedName } : {}),
+            ...(colorChanged ? { avatarColor: custom.avatarColor ?? '' } : {}),
+          },
           { headers: { Authorization: `Bearer ${accessToken}` } },
         );
         nextName = result.displayName;
-        setAccount(prev => prev && { ...prev, displayName: result.displayName });
+        setAccount(prev => prev && { ...prev, displayName: result.displayName, avatarColor: result.avatarColor });
         setName(result.displayName);
       }
       await saveProfileCustomization(account.userId, custom);

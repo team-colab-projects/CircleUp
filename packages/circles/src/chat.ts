@@ -82,7 +82,7 @@ export function useChat(
           retry.current = { id: uuid(), body, replyTo, photoId };
         }
         const sent = await client.sendMessage({ groupId, messageId: retry.current.id, body, replyTo, photoId }, options);
-        patch(rows => rows.some(row => row.messageId === sent.messageId) ? rows : [...rows, { $typeName: "groups.v1.ChatEntry", messageId: sent.messageId, author: "You", authorId: "", body, createdAt: new Date().toISOString(), edited: false, mine: true, canDelete: true, replyTo: replyTo ?? "", quote: target?.message.body.slice(0, 120) ?? "", photoId }]);
+        patch(rows => rows.some(row => row.messageId === sent.messageId) ? rows : [...rows, { $typeName: "groups.v1.ChatEntry", messageId: sent.messageId, author: "You", authorId: "", body, createdAt: new Date().toISOString(), edited: false, mine: true, canDelete: true, replyTo: replyTo ?? "", quote: target?.message.body.slice(0, 120) ?? "", photoId, avatarKey: "", avatarColor: "" }]);
         cancel();
       }
       void load();

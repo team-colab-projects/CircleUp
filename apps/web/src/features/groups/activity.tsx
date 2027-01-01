@@ -1,5 +1,5 @@
 'use client';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { randomUuid } from '../../lib/random-uuid';
 import { Circles, type ActivitySection, type Kit } from '@circleup/circles';
 import { transport } from '../auth/grpc';
@@ -84,6 +84,97 @@ function Icon({ name }: { name: string }) {
     >
       <path d={icons[name]} />
     </svg>
+  );
+}
+function WebLightbox({
+  open,
+  onClose,
+  onPrev,
+  onNext,
+  actions,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' && onPrev) onPrev();
+      if (e.key === 'ArrowRight' && onNext) onNext();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onPrev, onNext]);
+
+  return (
+    <dialog
+      ref={ref}
+      className={s.lightbox}
+      aria-label="Photo viewer"
+      onClose={onClose}
+      onClick={e => {
+        if (e.target === ref.current) onClose();
+      }}
+    >
+      <div className={s.lightboxTopbar}>
+        <div className={s.lightboxActions}>{actions}</div>
+        <button
+          type="button"
+          className={s.lightboxClose}
+          aria-label="Close photo viewer"
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
+      <div
+        className={s.lightboxStage}
+        onClick={e => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        {onPrev && (
+          <button
+            type="button"
+            className={`${s.lightboxArrow} ${s.lightboxArrowLeft}`}
+            aria-label="Previous photo"
+            onClick={e => {
+              e.stopPropagation();
+              onPrev();
+            }}
+          >
+            ←
+          </button>
+        )}
+        <div className={s.lightboxMedia}>{children}</div>
+        {onNext && (
+          <button
+            type="button"
+            className={`${s.lightboxArrow} ${s.lightboxArrowRight}`}
+            aria-label="Next photo"
+            onClick={e => {
+              e.stopPropagation();
+              onNext();
+            }}
+          >
+            →
+          </button>
+        )}
+      </div>
+    </dialog>
   );
 }
 const ui: Kit = {
@@ -173,25 +264,23 @@ const ui: Kit = {
     </button>
   ),
   Photo: ({ url, label, on, full, contentType, placeholder }) => contentType?.startsWith('video/') && full ? (
-    <div>
-      <video src={albumUrl(url)} controls playsInline style={{ maxWidth: '100%', maxHeight: '60vh' }} />
-      <button type="button" onClick={on}>Close preview</button>
+    <video src={albumUrl(url)} controls playsInline className={s.lightboxVideo} />
+  ) : full ? (
+    <div className={s.full}>
+      <ProgressiveImage url={url} placeholder={placeholder} />
     </div>
   ) : (
     <button
       type="button"
       aria-label={label}
-      className={full ? s.full : s.photo}
+      className={s.photo}
       onClick={on}
     >
       {contentType?.startsWith('video/') ? 'Video' : <ProgressiveImage url={url} placeholder={placeholder} />}
-      {full ? (
-        'Close photo'
-      ) : label.startsWith('Album') ? (
-        <span>Cover</span>
-      ) : null}
+      {label.startsWith('Album') ? <span>Cover</span> : null}
     </button>
   ),
+  Lightbox: WebLightbox,
   pickMany,
   preload: url => { if (url) { const image = new window.Image(); image.referrerPolicy = 'no-referrer'; image.src = url.startsWith('blob:') ? url : albumUrl(url); } },
   download: url => { const link = document.createElement('a'); link.href = albumUrl(url); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.download = ''; link.click(); },

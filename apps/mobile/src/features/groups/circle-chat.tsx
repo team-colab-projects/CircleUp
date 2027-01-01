@@ -20,6 +20,7 @@ import { ConnectError } from '@connectrpc/connect';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 import { fetch as expoFetch } from 'expo/fetch';
 import { groupsClient, mediaClient, transport } from '../auth/grpc';
+import { mobileAvatarUrl } from '../avatar-upload';
 import { DiscordAvatar, DiscordIconButton } from '../../components/discord-ui';
 import { mobileColors as c } from '../mobile-styles';
 
@@ -355,7 +356,12 @@ export function CircleChat({
                           : undefined
                       }
                     >
-                      <DiscordAvatar name={m.author} size={40} />
+                      <DiscordAvatar
+                        name={m.author}
+                        size={40}
+                        imageUri={mobileAvatarUrl(m.avatarKey)}
+                        color={m.avatarColor || undefined}
+                      />
                     </Pressable>
                   ) : null}
 

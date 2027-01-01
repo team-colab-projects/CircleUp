@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { GrpcAppError, isUuid, type ActorContext } from '@circleup/common';
 import { PrismaClient } from '../../generated/prisma';
+import { parseBrowserPushSubscription } from './browser-push-subscription';
 
 export type DevicePlatformValue = 'ANDROID' | 'IOS' | 'WEB';
 
@@ -55,24 +56,38 @@ export class DeviceTokensService implements OnModuleDestroy {
   }
 
   async registerDeviceToken(input: Record<string, unknown>, actor: ActorContext) {
-    const rawToken = typeof input.token === 'string' ? input.token.trim() : '';
-    if (rawToken.length < 16 || rawToken.length > 4096 || /\s/.test(rawToken)) {
-      throw GrpcAppError.invalidArgument('Device token must be 16-4096 non-whitespace characters.', actor.requestId);
+    if (input.expectedUserId !== undefined && input.expectedUserId !== actor.userId) {
+      throw GrpcAppError.permissionDenied('The signed-in account changed. Reload and try again.', actor.requestId);
     }
     const platform = parsePlatform(input.platform, actor.requestId);
+    if (platform === 'IOS') throw GrpcAppError.invalidArgument('iOS push is unavailable.', actor.requestId);
+    if (platform === 'ANDROID') {
+      if (typeof input.token !== 'string' || !/^[A-Za-z0-9_:-]{32,4096}$/.test(input.token)) {
+        throw GrpcAppError.invalidArgument('Invalid Android push token.', actor.requestId);
+      }
+      if (!process.env.FCM_PROJECT_ID?.trim()) {
+        throw GrpcAppError.failedPrecondition('Android push is not configured.', actor.requestId);
+      }
+    }
+    const { endpoint, p256dh, auth } = platform === 'WEB'
+      ? parseBrowserPushSubscription(input.webPushSubscription, actor.requestId)
+      : { endpoint: input.token as string, p256dh: null, auth: null };
+    const subscription = { webPushPublicKey: p256dh, webPushAuthSecret: auth };
 
     const record = await this.db.deviceToken.upsert({
-      where: { token: rawToken },
+      where: { token: endpoint },
       create: {
         userId: actor.userId,
-        token: rawToken,
+        token: endpoint,
         platform,
         revokedAt: null,
+        ...subscription,
       },
       update: {
         userId: actor.userId,
         platform,
         revokedAt: null,
+        ...subscription,
       },
       select: { id: true, platform: true },
     });
@@ -82,7 +97,6 @@ export class DeviceTokensService implements OnModuleDestroy {
         msg: 'device_token_registered',
         deviceTokenId: record.id,
         platform: record.platform,
-        tokenPreview: maskDeviceToken(rawToken),
         requestId: actor.requestId,
       }),
     );
@@ -119,13 +133,13 @@ export class DeviceTokensService implements OnModuleDestroy {
       return { revoked: false };
     }
 
-    await this.db.deviceToken.update({
-      where: { id: existing.id },
+    const result = await this.db.deviceToken.updateMany({
+      where: { id: existing.id, userId: actor.userId, revokedAt: null },
       data: { revokedAt: new Date() },
     });
 
     this.logger.log(JSON.stringify({ msg: 'device_token_revoked', deviceTokenId: existing.id, requestId: actor.requestId }));
-    return { revoked: true };
+    return { revoked: result.count > 0 };
   }
 
   async listDeviceTokens(actor: ActorContext) {
@@ -147,18 +161,4 @@ export class DeviceTokensService implements OnModuleDestroy {
     };
   }
 
-  async listActiveTokensForUser(userId: string): Promise<Array<{ id: string; token: string; platform: string }>> {
-    return this.db.deviceToken.findMany({
-      where: { userId, revokedAt: null },
-      select: { id: true, token: true, platform: true },
-    });
-  }
-
-  async revokeInvalidToken(token: string): Promise<void> {
-    await this.db.deviceToken.updateMany({
-      where: { token, revokedAt: null },
-      data: { revokedAt: new Date() },
-    });
-    this.logger.warn(JSON.stringify({ msg: 'device_token_auto_revoked', tokenPreview: maskDeviceToken(token) }));
-  }
 }

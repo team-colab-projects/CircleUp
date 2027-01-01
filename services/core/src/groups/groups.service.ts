@@ -157,6 +157,8 @@ export class GroupsService implements OnModuleDestroy {
         myRole: myMembership ? toProtoGroupRole(myMembership.role as GroupRoleValue) : 0,
         createdAt: toProtoTimestamp(group.createdAt),
         updatedAt: toProtoTimestamp(group.updatedAt),
+        iconKey: group.iconKey ?? '',
+        iconColor: group.iconColor ?? '',
       },
     };
   }
@@ -207,6 +209,8 @@ export class GroupsService implements OnModuleDestroy {
         myRole: toProtoGroupRole(row.role as GroupRoleValue),
         createdAt: toProtoTimestamp(row.group.createdAt),
         updatedAt: toProtoTimestamp(row.group.updatedAt),
+        iconKey: row.group.iconKey ?? '',
+        iconColor: row.group.iconColor ?? '',
       })),
       page: {
         nextCursor: hasMore && last ? encodeTimeIdCursor({ timestamp: last.group.createdAt, id: last.group.id }) : '',
@@ -251,7 +255,7 @@ export class GroupsService implements OnModuleDestroy {
           : {}),
       },
       include: {
-        user: { select: { profile: { select: { displayName: true } } } },
+        user: { select: { profile: { select: { displayName: true, avatarKey: true, avatarColor: true } } } },
       },
       orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       take: limit + 1,
@@ -268,6 +272,8 @@ export class GroupsService implements OnModuleDestroy {
         displayName: row.user?.profile?.displayName ?? 'CircleUp user',
         role: toProtoGroupRole(row.role as GroupRoleValue),
         joinedAt: toProtoTimestamp(row.createdAt),
+        avatarKey: row.user?.profile?.avatarKey ?? '',
+        avatarColor: row.user?.profile?.avatarColor ?? '',
       })),
       page: {
         nextCursor: hasMore && last ? encodeTimeIdCursor({ timestamp: last.createdAt, id: last.id }) : '',
@@ -388,6 +394,52 @@ export class GroupsService implements OnModuleDestroy {
     return {
       groupId,
       status: toProtoGroupStatus(nextStatus),
+    };
+  }
+
+  async updateGroupAppearance(input: Record<string, unknown>, actor: ActorContext) {
+    const groupId = parseUuid(input.groupId, 'groupId', actor.requestId);
+    const clearIcon = input.clearIcon === true;
+    const hasColor = input.iconColor !== undefined;
+    if (!clearIcon && !hasColor) {
+      throw GrpcAppError.invalidArgument('Provide iconColor or clearIcon.', actor.requestId);
+    }
+    let nextColor: string | null | undefined;
+    if (hasColor) {
+      const raw = typeof input.iconColor === 'string' ? input.iconColor.trim() : '';
+      if (raw && !/^#[0-9a-fA-F]{6}$/.test(raw)) {
+        throw GrpcAppError.invalidArgument('Icon color must be a #RRGGBB hex string.', actor.requestId);
+      }
+      nextColor = raw ? raw.toUpperCase() : null;
+    }
+
+    const { updated, oldIconKey } = await this.db.$transaction(async tx => {
+      const membership = await tx.groupMembership.findUnique({
+        where: { groupId_userId: { groupId, userId: actor.userId } },
+        select: { id: true, group: { select: { status: true, iconKey: true } } },
+      });
+      if (!membership || membership.group.status !== 'ACTIVE') {
+        throw GrpcAppError.permissionDenied('Only active group members can update group appearance.', actor.requestId);
+      }
+      const saved = await tx.group.update({
+        where: { id: groupId },
+        data: {
+          ...(clearIcon ? { iconKey: null } : {}),
+          ...(nextColor !== undefined ? { iconColor: nextColor } : {}),
+        },
+        select: { id: true, iconKey: true, iconColor: true },
+      });
+      return { updated: saved, oldIconKey: clearIcon ? membership.group.iconKey : null };
+    });
+
+    if (oldIconKey) {
+      await this.db.avatarAsset.deleteMany({ where: { id: oldIconKey } }).catch(() => undefined);
+    }
+
+    return {
+      groupId: updated.id,
+      iconKey: updated.iconKey ?? '',
+      iconColor: updated.iconColor ?? '',
     };
   }
 

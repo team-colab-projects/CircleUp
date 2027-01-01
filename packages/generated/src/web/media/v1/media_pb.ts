@@ -10,7 +10,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file media/v1/media.proto.
  */
 export const file_media_v1_media: GenFile = /*@__PURE__*/
-  fileDesc("ChRtZWRpYS92MS9tZWRpYS5wcm90bxIIbWVkaWEudjEiqQEKE0NyZWF0ZVVwbG9hZFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSEAoIZmlsZW5hbWUYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoAxIUCgxjb250ZW50X3R5cGUYBCABKAkSFQoIYWxidW1faWQYBSABKAlIAIgBARIUCgdwZWVyX2lkGAYgASgJSAGIAQFCCwoJX2FsYnVtX2lkQgoKCF9wZWVyX2lkIj0KFENyZWF0ZVVwbG9hZFJlc3BvbnNlEhEKCXVwbG9hZF9pZBgBIAEoCRISCgp1cGxvYWRfdXJsGAIgASgJIioKFUNvbXBsZXRlVXBsb2FkUmVxdWVzdBIRCgl1cGxvYWRfaWQYASABKAkiKgoWQ29tcGxldGVVcGxvYWRSZXNwb25zZRIQCghhc3NldF9pZBgBIAEoCSI0ChJDcmVhdGVBbGJ1bVJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSDAoEbmFtZRgCIAEoCSInChNDcmVhdGVBbGJ1bVJlc3BvbnNlEhAKCGFsYnVtX2lkGAEgASgJIjUKEUxpc3RBbGJ1bXNSZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEg4KBmN1cnNvchgCIAEoCSI8CgVBbGJ1bRIQCghhbGJ1bV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC3Bob3RvX2NvdW50GAMgASgNIkUKEkxpc3RBbGJ1bXNSZXNwb25zZRIfCgZhbGJ1bXMYASADKAsyDy5tZWRpYS52MS5BbGJ1bRIOCgZjdXJzb3IYAiABKAkiNQoPU2V0Q292ZXJSZXF1ZXN0EhAKCGFsYnVtX2lkGAEgASgJEhAKCGFzc2V0X2lkGAIgASgJIiQKEFNldENvdmVyUmVzcG9uc2USEAoIYWxidW1faWQYASABKAkiJgoSRGVsZXRlUGhvdG9SZXF1ZXN0EhAKCGFzc2V0X2lkGAEgASgJIicKE0RlbGV0ZVBob3RvUmVzcG9uc2USEAoIYXNzZXRfaWQYASABKAkiWQoRTGlzdFBob3Rvc1JlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSFQoIYWxidW1faWQYAiABKAlIAIgBARIOCgZjdXJzb3IYAyABKAlCCwoJX2FsYnVtX2lkIocBCgVQaG90bxIQCghhc3NldF9pZBgBIAEoCRILCgN1cmwYAiABKAkSEQoJdGh1bWJuYWlsGAMgASgJEhAKCGFsYnVtX2lkGAQgASgJEhAKCGlzX2NvdmVyGAUgASgIEhQKDGNvbnRlbnRfdHlwZRgGIAEoCRISCgpjYW5fZGVsZXRlGAcgASgIIkUKEkxpc3RQaG90b3NSZXNwb25zZRIfCgZwaG90b3MYASADKAsyDy5tZWRpYS52MS5QaG90bxIOCgZjdXJzb3IYAiABKAkiOgoVR2V0RGlyZWN0UGhvdG9SZXF1ZXN0Eg8KB3BlZXJfaWQYASABKAkSEAoIYXNzZXRfaWQYAiABKAkiOAoWR2V0RGlyZWN0UGhvdG9SZXNwb25zZRIeCgVwaG90bxgBIAEoCzIPLm1lZGlhLnYxLlBob3RvIjoKFEdldEdyb3VwUGhvdG9SZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEhAKCGFzc2V0X2lkGAIgASgJIjcKFUdldEdyb3VwUGhvdG9SZXNwb25zZRIeCgVwaG90bxgBIAEoCzIPLm1lZGlhLnYxLlBob3RvMsYFCgxNZWRpYVNlcnZpY2USSgoLQ3JlYXRlQWxidW0SHC5tZWRpYS52MS5DcmVhdGVBbGJ1bVJlcXVlc3QaHS5tZWRpYS52MS5DcmVhdGVBbGJ1bVJlc3BvbnNlEkcKCkxpc3RBbGJ1bXMSGy5tZWRpYS52MS5MaXN0QWxidW1zUmVxdWVzdBocLm1lZGlhLnYxLkxpc3RBbGJ1bXNSZXNwb25zZRJBCghTZXRDb3ZlchIZLm1lZGlhLnYxLlNldENvdmVyUmVxdWVzdBoaLm1lZGlhLnYxLlNldENvdmVyUmVzcG9uc2USSgoLRGVsZXRlUGhvdG8SHC5tZWRpYS52MS5EZWxldGVQaG90b1JlcXVlc3QaHS5tZWRpYS52MS5EZWxldGVQaG90b1Jlc3BvbnNlEkcKCkxpc3RQaG90b3MSGy5tZWRpYS52MS5MaXN0UGhvdG9zUmVxdWVzdBocLm1lZGlhLnYxLkxpc3RQaG90b3NSZXNwb25zZRJNCgxDcmVhdGVVcGxvYWQSHS5tZWRpYS52MS5DcmVhdGVVcGxvYWRSZXF1ZXN0Gh4ubWVkaWEudjEuQ3JlYXRlVXBsb2FkUmVzcG9uc2USUwoOQ29tcGxldGVVcGxvYWQSHy5tZWRpYS52MS5Db21wbGV0ZVVwbG9hZFJlcXVlc3QaIC5tZWRpYS52MS5Db21wbGV0ZVVwbG9hZFJlc3BvbnNlElMKDkdldERpcmVjdFBob3RvEh8ubWVkaWEudjEuR2V0RGlyZWN0UGhvdG9SZXF1ZXN0GiAubWVkaWEudjEuR2V0RGlyZWN0UGhvdG9SZXNwb25zZRJQCg1HZXRHcm91cFBob3RvEh4ubWVkaWEudjEuR2V0R3JvdXBQaG90b1JlcXVlc3QaHy5tZWRpYS52MS5HZXRHcm91cFBob3RvUmVzcG9uc2ViBnByb3RvMw");
+  fileDesc("ChRtZWRpYS92MS9tZWRpYS5wcm90bxIIbWVkaWEudjEiqQEKE0NyZWF0ZVVwbG9hZFJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSEAoIZmlsZW5hbWUYAiABKAkSEgoKc2l6ZV9ieXRlcxgDIAEoAxIUCgxjb250ZW50X3R5cGUYBCABKAkSFQoIYWxidW1faWQYBSABKAlIAIgBARIUCgdwZWVyX2lkGAYgASgJSAGIAQFCCwoJX2FsYnVtX2lkQgoKCF9wZWVyX2lkIj0KFENyZWF0ZVVwbG9hZFJlc3BvbnNlEhEKCXVwbG9hZF9pZBgBIAEoCRISCgp1cGxvYWRfdXJsGAIgASgJIioKFUNvbXBsZXRlVXBsb2FkUmVxdWVzdBIRCgl1cGxvYWRfaWQYASABKAkiKgoWQ29tcGxldGVVcGxvYWRSZXNwb25zZRIQCghhc3NldF9pZBgBIAEoCSI0ChJDcmVhdGVBbGJ1bVJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSDAoEbmFtZRgCIAEoCSInChNDcmVhdGVBbGJ1bVJlc3BvbnNlEhAKCGFsYnVtX2lkGAEgASgJIjUKEUxpc3RBbGJ1bXNSZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEg4KBmN1cnNvchgCIAEoCSI8CgVBbGJ1bRIQCghhbGJ1bV9pZBgBIAEoCRIMCgRuYW1lGAIgASgJEhMKC3Bob3RvX2NvdW50GAMgASgNIkUKEkxpc3RBbGJ1bXNSZXNwb25zZRIfCgZhbGJ1bXMYASADKAsyDy5tZWRpYS52MS5BbGJ1bRIOCgZjdXJzb3IYAiABKAkiNQoPU2V0Q292ZXJSZXF1ZXN0EhAKCGFsYnVtX2lkGAEgASgJEhAKCGFzc2V0X2lkGAIgASgJIiQKEFNldENvdmVyUmVzcG9uc2USEAoIYWxidW1faWQYASABKAkiJgoSRGVsZXRlUGhvdG9SZXF1ZXN0EhAKCGFzc2V0X2lkGAEgASgJIicKE0RlbGV0ZVBob3RvUmVzcG9uc2USEAoIYXNzZXRfaWQYASABKAkiWQoRTGlzdFBob3Rvc1JlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkSFQoIYWxidW1faWQYAiABKAlIAIgBARIOCgZjdXJzb3IYAyABKAlCCwoJX2FsYnVtX2lkIrcBCgVQaG90bxIQCghhc3NldF9pZBgBIAEoCRILCgN1cmwYAiABKAkSEQoJdGh1bWJuYWlsGAMgASgJEhAKCGFsYnVtX2lkGAQgASgJEhAKCGlzX2NvdmVyGAUgASgIEhQKDGNvbnRlbnRfdHlwZRgGIAEoCRISCgpjYW5fZGVsZXRlGAcgASgIEhMKC3ByZXZpZXdfdXJsGAggASgJEhkKEXByb2Nlc3Npbmdfc3RhdHVzGAkgASgJIkUKEkxpc3RQaG90b3NSZXNwb25zZRIfCgZwaG90b3MYASADKAsyDy5tZWRpYS52MS5QaG90bxIOCgZjdXJzb3IYAiABKAkiOgoVR2V0RGlyZWN0UGhvdG9SZXF1ZXN0Eg8KB3BlZXJfaWQYASABKAkSEAoIYXNzZXRfaWQYAiABKAkiOAoWR2V0RGlyZWN0UGhvdG9SZXNwb25zZRIeCgVwaG90bxgBIAEoCzIPLm1lZGlhLnYxLlBob3RvIjoKFEdldEdyb3VwUGhvdG9SZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEhAKCGFzc2V0X2lkGAIgASgJIjcKFUdldEdyb3VwUGhvdG9SZXNwb25zZRIeCgVwaG90bxgBIAEoCzIPLm1lZGlhLnYxLlBob3RvIkEKG0JhdGNoR2V0RGlyZWN0UGhvdG9zUmVxdWVzdBIPCgdwZWVyX2lkGAEgASgJEhEKCWFzc2V0X2lkcxgCIAMoCSI/ChxCYXRjaEdldERpcmVjdFBob3Rvc1Jlc3BvbnNlEh8KBnBob3RvcxgBIAMoCzIPLm1lZGlhLnYxLlBob3RvIkEKGkJhdGNoR2V0R3JvdXBQaG90b3NSZXF1ZXN0EhAKCGdyb3VwX2lkGAEgASgJEhEKCWFzc2V0X2lkcxgCIAMoCSI+ChtCYXRjaEdldEdyb3VwUGhvdG9zUmVzcG9uc2USHwoGcGhvdG9zGAEgAygLMg8ubWVkaWEudjEuUGhvdG8ykQcKDE1lZGlhU2VydmljZRJKCgtDcmVhdGVBbGJ1bRIcLm1lZGlhLnYxLkNyZWF0ZUFsYnVtUmVxdWVzdBodLm1lZGlhLnYxLkNyZWF0ZUFsYnVtUmVzcG9uc2USRwoKTGlzdEFsYnVtcxIbLm1lZGlhLnYxLkxpc3RBbGJ1bXNSZXF1ZXN0GhwubWVkaWEudjEuTGlzdEFsYnVtc1Jlc3BvbnNlEkEKCFNldENvdmVyEhkubWVkaWEudjEuU2V0Q292ZXJSZXF1ZXN0GhoubWVkaWEudjEuU2V0Q292ZXJSZXNwb25zZRJKCgtEZWxldGVQaG90bxIcLm1lZGlhLnYxLkRlbGV0ZVBob3RvUmVxdWVzdBodLm1lZGlhLnYxLkRlbGV0ZVBob3RvUmVzcG9uc2USRwoKTGlzdFBob3RvcxIbLm1lZGlhLnYxLkxpc3RQaG90b3NSZXF1ZXN0GhwubWVkaWEudjEuTGlzdFBob3Rvc1Jlc3BvbnNlEk0KDENyZWF0ZVVwbG9hZBIdLm1lZGlhLnYxLkNyZWF0ZVVwbG9hZFJlcXVlc3QaHi5tZWRpYS52MS5DcmVhdGVVcGxvYWRSZXNwb25zZRJTCg5Db21wbGV0ZVVwbG9hZBIfLm1lZGlhLnYxLkNvbXBsZXRlVXBsb2FkUmVxdWVzdBogLm1lZGlhLnYxLkNvbXBsZXRlVXBsb2FkUmVzcG9uc2USUwoOR2V0RGlyZWN0UGhvdG8SHy5tZWRpYS52MS5HZXREaXJlY3RQaG90b1JlcXVlc3QaIC5tZWRpYS52MS5HZXREaXJlY3RQaG90b1Jlc3BvbnNlElAKDUdldEdyb3VwUGhvdG8SHi5tZWRpYS52MS5HZXRHcm91cFBob3RvUmVxdWVzdBofLm1lZGlhLnYxLkdldEdyb3VwUGhvdG9SZXNwb25zZRJlChRCYXRjaEdldERpcmVjdFBob3RvcxIlLm1lZGlhLnYxLkJhdGNoR2V0RGlyZWN0UGhvdG9zUmVxdWVzdBomLm1lZGlhLnYxLkJhdGNoR2V0RGlyZWN0UGhvdG9zUmVzcG9uc2USYgoTQmF0Y2hHZXRHcm91cFBob3RvcxIkLm1lZGlhLnYxLkJhdGNoR2V0R3JvdXBQaG90b3NSZXF1ZXN0GiUubWVkaWEudjEuQmF0Y2hHZXRHcm91cFBob3Rvc1Jlc3BvbnNlYgZwcm90bzM");
 
 /**
  * @generated from message media.v1.CreateUploadRequest
@@ -358,6 +358,16 @@ export type Photo = Message<"media.v1.Photo"> & {
    * @generated from field: bool can_delete = 7;
    */
   canDelete: boolean;
+
+  /**
+   * @generated from field: string preview_url = 8;
+   */
+  previewUrl: string;
+
+  /**
+   * @generated from field: string processing_status = 9;
+   */
+  processingStatus: string;
 };
 
 /**
@@ -468,6 +478,84 @@ export const GetGroupPhotoResponseSchema: GenMessage<GetGroupPhotoResponse> = /*
   messageDesc(file_media_v1_media, 19);
 
 /**
+ * @generated from message media.v1.BatchGetDirectPhotosRequest
+ */
+export type BatchGetDirectPhotosRequest = Message<"media.v1.BatchGetDirectPhotosRequest"> & {
+  /**
+   * @generated from field: string peer_id = 1;
+   */
+  peerId: string;
+
+  /**
+   * @generated from field: repeated string asset_ids = 2;
+   */
+  assetIds: string[];
+};
+
+/**
+ * Describes the message media.v1.BatchGetDirectPhotosRequest.
+ * Use `create(BatchGetDirectPhotosRequestSchema)` to create a new message.
+ */
+export const BatchGetDirectPhotosRequestSchema: GenMessage<BatchGetDirectPhotosRequest> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 20);
+
+/**
+ * @generated from message media.v1.BatchGetDirectPhotosResponse
+ */
+export type BatchGetDirectPhotosResponse = Message<"media.v1.BatchGetDirectPhotosResponse"> & {
+  /**
+   * @generated from field: repeated media.v1.Photo photos = 1;
+   */
+  photos: Photo[];
+};
+
+/**
+ * Describes the message media.v1.BatchGetDirectPhotosResponse.
+ * Use `create(BatchGetDirectPhotosResponseSchema)` to create a new message.
+ */
+export const BatchGetDirectPhotosResponseSchema: GenMessage<BatchGetDirectPhotosResponse> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 21);
+
+/**
+ * @generated from message media.v1.BatchGetGroupPhotosRequest
+ */
+export type BatchGetGroupPhotosRequest = Message<"media.v1.BatchGetGroupPhotosRequest"> & {
+  /**
+   * @generated from field: string group_id = 1;
+   */
+  groupId: string;
+
+  /**
+   * @generated from field: repeated string asset_ids = 2;
+   */
+  assetIds: string[];
+};
+
+/**
+ * Describes the message media.v1.BatchGetGroupPhotosRequest.
+ * Use `create(BatchGetGroupPhotosRequestSchema)` to create a new message.
+ */
+export const BatchGetGroupPhotosRequestSchema: GenMessage<BatchGetGroupPhotosRequest> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 22);
+
+/**
+ * @generated from message media.v1.BatchGetGroupPhotosResponse
+ */
+export type BatchGetGroupPhotosResponse = Message<"media.v1.BatchGetGroupPhotosResponse"> & {
+  /**
+   * @generated from field: repeated media.v1.Photo photos = 1;
+   */
+  photos: Photo[];
+};
+
+/**
+ * Describes the message media.v1.BatchGetGroupPhotosResponse.
+ * Use `create(BatchGetGroupPhotosResponseSchema)` to create a new message.
+ */
+export const BatchGetGroupPhotosResponseSchema: GenMessage<BatchGetGroupPhotosResponse> = /*@__PURE__*/
+  messageDesc(file_media_v1_media, 23);
+
+/**
  * @generated from service media.v1.MediaService
  */
 export const MediaService: GenService<{
@@ -542,6 +630,22 @@ export const MediaService: GenService<{
     methodKind: "unary";
     input: typeof GetGroupPhotoRequestSchema;
     output: typeof GetGroupPhotoResponseSchema;
+  },
+  /**
+   * @generated from rpc media.v1.MediaService.BatchGetDirectPhotos
+   */
+  batchGetDirectPhotos: {
+    methodKind: "unary";
+    input: typeof BatchGetDirectPhotosRequestSchema;
+    output: typeof BatchGetDirectPhotosResponseSchema;
+  },
+  /**
+   * @generated from rpc media.v1.MediaService.BatchGetGroupPhotos
+   */
+  batchGetGroupPhotos: {
+    methodKind: "unary";
+    input: typeof BatchGetGroupPhotosRequestSchema;
+    output: typeof BatchGetGroupPhotosResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_media_v1_media, 0);

@@ -7,6 +7,14 @@ import {
   type ReactNode,
 } from 'react';
 import type { Api, Member, Group } from './api';
+export type UploadFile = {
+  name: string;
+  mime: string;
+  size: number;
+  previewUri?: string;
+  put: (url: string, progress?: (ratio: number) => void, signal?: AbortSignal) => Promise<void>;
+  release?: () => void;
+};
 type Children = { children?: ReactNode };
 export type Kit = {
   Section: ComponentType<Children & { visible: boolean }>;
@@ -62,9 +70,18 @@ export type Kit = {
   Photo: ComponentType<{
     full?: boolean;
     url: string;
+    placeholder?: string;
     contentType?: string;
     label: string;
     on: () => void;
+  }>;
+  Lightbox?: ComponentType<{
+    open: boolean;
+    onClose: () => void;
+    onPrev?: () => void;
+    onNext?: () => void;
+    actions?: ReactNode;
+    children?: ReactNode;
   }>;
   pick: (camera: boolean) => Promise<
     | {
@@ -75,6 +92,9 @@ export type Kit = {
       }
     | undefined
   >;
+  pickMany?: (camera: boolean) => Promise<UploadFile[]>;
+  preload?: (url: string) => void;
+  download?: (url: string) => void;
   confirm: (message: string) => Promise<boolean>;
 };
 export type Scope = {

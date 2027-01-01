@@ -6,8 +6,6 @@ import { NotificationEventsConsumer } from '../src/events/notification-events.co
 import { NotificationEventsRegistrar } from '../src/notifications/notification-events.registrar';
 import { renderNotificationTemplate } from '../src/notifications/notification-templates';
 import { NotificationsService } from '../src/notifications/notifications.service';
-import type { PushDispatchPort, PushDispatchRequest } from '../src/notifications/push-dispatch.port';
-import type { PreferencesService } from '../src/preferences/preferences.service';
 
 const USER_ID = '00000000-0000-4000-8000-000000000001';
 const OTHER_USER_ID = '00000000-0000-4000-8000-000000000002';
@@ -21,78 +19,71 @@ function appErrorCode(error: unknown, code: number): boolean {
   return error instanceof GrpcAppError && error.code === code;
 }
 
-test('renderNotificationTemplate interpolates placeholders and falls back safely', () => {
+test('chat previews show sender and group while older events and calls keep fallback copy', () => {
   const callNotif = renderNotificationTemplate('call.incoming', { callType: 'VIDEO' });
   assert.equal(callNotif.category, 'calls');
-  assert.equal(callNotif.title, 'Incoming group call');
-  assert.equal(callNotif.body, 'A VIDEO call is ringing in your group.');
+  assert.equal(callNotif.title, 'Incoming call');
+  assert.equal(callNotif.body, 'Open CircleUp to answer.');
+  const chat = renderNotificationTemplate('chat.message.saved', { message: 'Private contents' });
+  assert.equal(chat.title, 'New message');
+  assert.ok(!chat.body.includes('Private contents'));
+
+  for (const groupName of ['', 'Project team']) {
+    const preview = renderNotificationTemplate('chat.message.saved', { senderName: 'Mithun', groupName, preview: 'Lunch at 1?' });
+    assert.equal(preview.title, groupName ? 'Mithun · Project team' : 'Mithun');
+    assert.equal(preview.body, 'Lunch at 1?');
+  }
 
   const unknown = renderNotificationTemplate('custom.event', { message: 'Hello world' });
   assert.equal(unknown.category, 'general');
   assert.equal(unknown.body, 'Hello world');
 });
 
-test('enqueueNotification deduplicates, respects preferences, and hands off to push module', async () => {
-  const dispatched: PushDispatchRequest[] = [];
-  const deliveries: Array<{ status: string }> = [];
-  const pushDispatcher: PushDispatchPort = {
-    async dispatchPush(req) {
-      dispatched.push(req);
-      return { dispatched: true, deliveredCount: 1, failedCount: 0, providerMessageIds: ['fcm-1'] };
-    },
-  };
-
+test('enqueueNotification stores call routing and deduplicates per-device jobs while respecting preferences', async () => {
+  const deliveries: Array<{ destinationRef: string }> = [];
+  const payloads: unknown[] = [];
   let existingRecord: { id: string } | null = null;
+  let enabled = true;
   const db = {
     notification: {
       findUnique: async () => existingRecord,
-      create: async () => {
+      create: async ({ data }: { data: {
+        payload: unknown;
+        deliveries?: { createMany: { data: typeof deliveries } };
+      } }) => {
+        payloads.push(data.payload);
+        deliveries.push(...(data.deliveries?.createMany.data ?? []));
         existingRecord = { id: NOTIF_ID };
         return { id: NOTIF_ID };
       },
     },
-    notificationDelivery: {
-      create: async ({ data }: { data: { status: string } }) => {
-        deliveries.push(data);
-        return { id: 'del-1' };
-      },
-    },
+    notificationPreference: { findUnique: async () => ({ enabled }) },
+    deviceToken: { findMany: async () => [{ id: 'device-1' }, { id: 'device-2' }] },
   } as unknown as PrismaClient;
 
-  const allowPrefs = {
-    async checkPreference() {
-      return { allowed: true };
-    },
-  } as unknown as PreferencesService;
-
-  const service = new NotificationsService(db, pushDispatcher, allowPrefs);
-
-  const first = await service.enqueueNotification(
-    { userId: USER_ID, templateKey: 'call.incoming', deduplicationKey: 'call:1:user:1', channel: 'PUSH' },
-    actor,
-    { payload: { callType: 'AUDIO' } },
-  );
+  const service = new NotificationsService(db);
+  const expiresAt = Math.floor(Date.now() / 1000) + 15;
+  const input = {
+    userId: USER_ID, templateKey: 'call.incoming', deduplicationKey: 'call:1:user:1', channel: 'PUSH',
+    incomingCall: { callId: NOTIF_ID, conversationId: GROUP_ID, expiresAtEpochSeconds: expiresAt },
+  };
+  await assert.rejects(service.enqueueNotification({ ...input, incomingCall: {} }, actor), /callId/);
+  const first = await service.enqueueNotification(input, actor);
   assert.deepEqual(first, { notificationId: NOTIF_ID });
-  assert.equal(dispatched.length, 1);
-  assert.equal(dispatched[0].body, 'A AUDIO call is ringing in your group.');
-  assert.equal(deliveries[0].status, 'SENT');
+  assert.deepEqual(payloads, [{ callId: NOTIF_ID, conversationId: GROUP_ID, expiresAt }]);
+  assert.deepEqual(deliveries.map(item => item.destinationRef), ['device-1', 'device-2']);
 
-  // Duplicate key returns existing notification without double-dispatching
-  const second = await service.enqueueNotification(
-    { userId: USER_ID, templateKey: 'call.incoming', deduplicationKey: 'call:1:user:1', channel: 'PUSH' },
-    actor,
-  );
+  const second = await service.enqueueNotification(input, actor);
   assert.deepEqual(second, { notificationId: NOTIF_ID });
-  assert.equal(dispatched.length, 1);
+  assert.equal(deliveries.length, 2);
 
-  // Disabled preference skips push dispatch
-  const denyPrefs = { async checkPreference() { return { allowed: false }; } } as unknown as PreferencesService;
+  enabled = false;
   existingRecord = null;
-  await new NotificationsService(db, pushDispatcher, denyPrefs).enqueueNotification(
+  await service.enqueueNotification(
     { userId: USER_ID, templateKey: 'event.created', deduplicationKey: 'evt:1:user:1', channel: 'PUSH' },
     actor,
   );
-  assert.equal(dispatched.length, 1);
+  assert.equal(deliveries.length, 2);
 });
 
 test('listNotifications, markNotificationRead, markAllNotificationsRead, and getUnreadCount work with ownership checks', async () => {
@@ -118,11 +109,7 @@ test('listNotifications, markNotificationRead, markAllNotificationsRead, and get
     },
   } as unknown as PrismaClient;
 
-  const service = new NotificationsService(db, {
-    async dispatchPush() {
-      return { dispatched: false, deliveredCount: 0, failedCount: 0, providerMessageIds: [] };
-    },
-  });
+  const service = new NotificationsService(db);
 
   const inbox = await service.listNotifications({ page: { limit: 10 } }, actor);
   assert.equal(inbox.unreadCount, 1);
@@ -145,8 +132,8 @@ test('listNotifications, markNotificationRead, markAllNotificationsRead, and get
 test('NotificationEventsRegistrar dispatches domain events into NotificationsService', async () => {
   const enqueued: Array<Record<string, unknown>> = [];
   const fakeService = {
-    async enqueueNotification(input: Record<string, unknown>) {
-      enqueued.push(input);
+    async enqueueNotification(input: Record<string, unknown>, _actor: ActorContext, options?: { payload: unknown }) {
+      enqueued.push({ ...input, payload: options?.payload });
       return { notificationId: NOTIF_ID };
     },
   } as unknown as NotificationsService;
@@ -163,10 +150,16 @@ test('NotificationEventsRegistrar dispatches domain events into NotificationsSer
       { requestId: REQUEST_ID },
     ),
   );
+  await consumer.dispatch(createDomainEvent('chat.message.saved', {
+    senderName: 'Mithun', groupName: 'Team', preview: 'Hello',
+    groupId: GROUP_ID, messageId: NOTIF_ID, senderId: USER_ID, recipientIds: [USER_ID, OTHER_USER_ID, OTHER_USER_ID],
+  }, { requestId: REQUEST_ID }));
 
-  assert.equal(enqueued.length, 3);
+  assert.equal(enqueued.length, 4);
   assert.deepEqual(
     enqueued.map(e => e.templateKey),
-    ['user.welcome', 'group.member.joined', 'event.created'],
+    ['user.welcome', 'group.member.joined', 'event.created', 'chat.message.saved'],
   );
+  assert.equal(enqueued[3].userId, OTHER_USER_ID);
+  assert.deepEqual(enqueued[3].payload, { groupId: GROUP_ID, senderName: 'Mithun', groupName: 'Team', preview: 'Hello' });
 });

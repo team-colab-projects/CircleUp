@@ -58,6 +58,11 @@ export class GroupsController {
     return this.run(() => this.groups.updateGroupState(input, actor));
   }
 
+  @GrpcMethod('GroupsService', 'UpdateGroupAppearance')
+  updateGroupAppearance(@Payload() input: Record<string, unknown>, @CurrentActor() actor: ActorContext) {
+    return this.run(() => this.groups.updateGroupAppearance(input, actor));
+  }
+
   @GrpcMethod('GroupsService', 'RemoveMember')
   removeMember(@Payload() input: Record<string, unknown>, @CurrentActor() actor: ActorContext) {
     return this.run(() => this.groups.removeMember(input, actor));

@@ -1,10 +1,11 @@
 import { Module } from '@nestjs/common';
 import { optionalEnv } from '@circleup/config';
 import { PrismaClient } from '../../generated/prisma';
-import { PUSH_DISPATCHER } from '../notifications/push-dispatch.port';
 import { DeviceTokensService } from './device-tokens.service';
-import { FCM_TRANSPORT, FcmHttpV1Transport, FcmPushDispatcher, MockFcmTransport, type FcmTransportPort } from './fcm-push.dispatcher';
+import { PUSH_TRANSPORT, BrowserPushTransport, MockPushTransport, type PushTransport } from './browser-push.transport';
+import { FCM_TRANSPORT, FcmHttpV1Transport } from './fcm-transport';
 import { PushController } from './push.controller';
+import { PushDeliveryWorker } from './push-delivery.worker';
 
 @Module({
   controllers: [PushController],
@@ -12,19 +13,26 @@ import { PushController } from './push.controller';
     PrismaClient,
     DeviceTokensService,
     {
-      provide: FCM_TRANSPORT,
-      useFactory: (): FcmTransportPort => {
-        const projectId = optionalEnv('FCM_PROJECT_ID');
-        const accessToken = optionalEnv('FCM_ACCESS_TOKEN');
-        if (projectId && accessToken) {
-          return new FcmHttpV1Transport(projectId, accessToken);
+      provide: PUSH_TRANSPORT,
+      useFactory: (): PushTransport => {
+        const publicKey = optionalEnv('WEB_PUSH_VAPID_PUBLIC_KEY');
+        const privateKey = optionalEnv('WEB_PUSH_VAPID_PRIVATE_KEY');
+        const subject = optionalEnv('WEB_PUSH_VAPID_SUBJECT');
+        if (publicKey && privateKey && subject) return new BrowserPushTransport({ subject, publicKey, privateKey });
+        if (publicKey || privateKey || subject) {
+          throw new Error('WEB_PUSH_VAPID_PUBLIC_KEY, WEB_PUSH_VAPID_PRIVATE_KEY and WEB_PUSH_VAPID_SUBJECT must all be set together.');
         }
-        return new MockFcmTransport();
+        return new MockPushTransport();
       },
     },
-    FcmPushDispatcher,
-    { provide: PUSH_DISPATCHER, useExisting: FcmPushDispatcher },
+    {
+      provide: FCM_TRANSPORT,
+      useFactory: () => {
+        const project = optionalEnv('FCM_PROJECT_ID');
+        return project ? new FcmHttpV1Transport(project) : null;
+      },
+    },
+    PushDeliveryWorker,
   ],
-  exports: [DeviceTokensService, FcmPushDispatcher, PUSH_DISPATCHER],
 })
 export class PushModule {}

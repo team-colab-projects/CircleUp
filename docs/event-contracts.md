@@ -9,7 +9,7 @@ Shared Redis/BullMQ publishing and consumption live in `@circleup/event-bus` (`p
 - **Retries & DLQ:** Default `5` attempts with exponential backoff (`1000ms` base). Invalid/poison payloads and non-retryable errors (`NonRetryableEventError` / `UnrecoverableError`) go directly to the consumer DLQ; retryable failures go to the DLQ after retries are exhausted.
 - **Feature flag:** Set `EVENT_BUS_ENABLED=true` along with `REDIS_URL` (or `REDIS_HOST`/`REDIS_PORT`/`REDIS_PASSWORD`/`REDIS_DB`/`REDIS_TLS`). When disabled, publishers use `NoopEventPublisher` and consumers stay idle so local unit tests and offline dev runs keep working.
 
-Producer transactional outbox remains a follow-up item.
+Chat saves write to the core PostgreSQL outbox in the same transaction as the message insert. The relay publishes only committed rows and removes each row after BullMQ acknowledges it.
 
 | Event | Producer | Intended consumers | Payload |
 |---|---|---|---|
@@ -24,3 +24,4 @@ Producer transactional outbox remains a follow-up item.
 | `event.created` | events | notifications | eventId groupId |
 | `event.cancelled` | events | notifications, calls | eventId groupId |
 | `notification.requested` | any domain | notifications | userId templateKey deduplicationKey |
+| `chat.message.saved` | core | notifications | messageId senderId groupId (group chat only) recipientIds |

@@ -2,6 +2,8 @@ import { Inject, Injectable } from '@nestjs/common';
 import { GrpcAppError, type ActorContext } from '@circleup/common';
 import { PrismaClient, type Prisma } from '../../generated/prisma';
 import { parseUuid } from './groups.types';
+import { enqueueChatNotification } from './chat-notification-outbox';
+import { publishChatEvent } from './chat-events';
 
 type Input = Record<string, unknown>;
 const pageSize = 50;
@@ -33,17 +35,31 @@ export class ChatService {
   async listMessages(input: Input, actor: ActorContext) {
     const groupId = parseUuid(input.groupId, 'groupId', actor.requestId);
     const before = input.before ? parseUuid(input.before, 'before', actor.requestId) : undefined;
+    const after = input.after ? parseUuid(input.after, 'after', actor.requestId) : undefined;
+    if (before && after) {
+      throw GrpcAppError.invalidArgument('Use either before or after cursor.', actor.requestId);
+    }
     return this.db.$transaction(async tx => {
       const moderator = await this.membership(tx, groupId, actor);
       const visible = await this.visible(tx, groupId, actor.userId);
-      const cursor = before && await tx.chatMessage.findFirst({ where: { groupId, id: before } });
-      if (before && !cursor) throw GrpcAppError.invalidArgument('Invalid history cursor.', actor.requestId);
-      const rows = await tx.chatMessage.findMany({
-        where: { ...visible, sequence: cursor ? { lt: cursor.sequence } : undefined },
-        orderBy: { sequence: 'desc' }, take: pageSize + 1,
-        include: { author: { select: { profile: { select: { displayName: true } } } } },
-      });
-      const page = rows.slice(0, pageSize).reverse();
+      const cursor = before
+        ? await tx.chatMessage.findFirst({ where: { groupId, id: before } })
+        : after
+          ? await tx.chatMessage.findFirst({ where: { groupId, id: after } })
+          : null;
+      if ((before || after) && !cursor) throw GrpcAppError.invalidArgument('Invalid history cursor.', actor.requestId);
+      const rows = after && cursor
+        ? await tx.chatMessage.findMany({
+            where: { ...visible, sequence: { gt: cursor.sequence } },
+            orderBy: { sequence: 'asc' }, take: pageSize + 1,
+            include: { author: { select: { profile: { select: { displayName: true, avatarKey: true, avatarColor: true } } } } },
+          })
+        : await tx.chatMessage.findMany({
+            where: { ...visible, sequence: cursor ? { lt: cursor.sequence } : undefined },
+            orderBy: { sequence: 'desc' }, take: pageSize + 1,
+            include: { author: { select: { profile: { select: { displayName: true, avatarKey: true, avatarColor: true } } } } },
+          });
+      const page = after ? rows.slice(0, pageSize) : rows.slice(0, pageSize).reverse();
       const ids = page.flatMap(row => row.replyTo ? [row.replyTo] : []);
       const parents = ids.length ? await tx.chatMessage.findMany({
         where: { ...visible, id: { in: ids } }, select: { id: true, body: true },
@@ -55,6 +71,8 @@ export class ChatService {
           messageId: row.id, body: row.body, authorId: row.authorId,
           photoId: row.photoId ?? undefined,
           author: row.author.profile?.displayName || 'CircleUp user',
+          avatarKey: row.author.profile?.avatarKey ?? '',
+          avatarColor: row.author.profile?.avatarColor ?? '',
           createdAt: row.createdAt.toISOString(), edited: row.edited,
           mine: row.authorId === actor.userId,
           canDelete: moderator || row.authorId === actor.userId,
@@ -72,8 +90,9 @@ export class ChatService {
     if (action !== 'delete' && ((!body && !photoId) || body.length > 2000 || body.includes('\0'))) {
       throw GrpcAppError.invalidArgument('Enter 1–2000 characters.', actor.requestId);
     }
-    return this.db.$transaction(async tx => {
+    const result = await this.db.$transaction(async tx => {
       const moderator = await this.membership(tx, groupId, actor);
+      let emitted: 'saved' | 'updated' | 'deleted' | undefined;
       if (action === 'send') {
         const replyTo = input.replyTo ? parseUuid(input.replyTo, 'replyTo', actor.requestId) : null;
         if (replyTo) {
@@ -82,7 +101,7 @@ export class ChatService {
           if (!parent) throw GrpcAppError.notFound('Original message unavailable.', actor.requestId);
         }
         // Retries use the original client UUID and never overwrite an edit or deletion.
-        await tx.chatMessage.createMany({
+        const inserted = await tx.chatMessage.createMany({
           data: [{ id: messageId, groupId, authorId: actor.userId, body: body || 'Photo', replyTo, photoId }],
           skipDuplicates: true,
         });
@@ -90,15 +109,38 @@ export class ChatService {
         if (saved?.groupId !== groupId || saved.authorId !== actor.userId || (saved.photoId ?? undefined) !== photoId) {
           throw GrpcAppError.invalidArgument('Message ID unavailable.', actor.requestId);
         }
+        if (inserted.count) {
+          emitted = 'saved';
+          const members = await tx.groupMembership.findMany({
+            where: {
+              groupId,
+              userId: { not: actor.userId },
+              user: {
+                status: 'ACTIVE',
+                blocksInitiated: { none: { blockedUserId: actor.userId } },
+                blocksReceived: { none: { blockerId: actor.userId } },
+              },
+            },
+            select: { userId: true },
+          });
+          await enqueueChatNotification(tx, {
+            preview: saved.body, messageId, groupId, senderId: actor.userId, recipientIds: members.map(member => member.userId),
+          }, actor);
+        }
       } else {
-        const result = await tx.chatMessage.updateMany({
+        const updated = await tx.chatMessage.updateMany({
           where: { id: messageId, groupId, deleted: false,
             authorId: action === 'delete' && moderator ? undefined : actor.userId },
           data: action === 'delete' ? { deleted: true, body: '' } : { body, edited: true },
         });
-        if (!result.count) throw GrpcAppError.notFound('Message unavailable.', actor.requestId);
+        if (!updated.count) throw GrpcAppError.notFound('Message unavailable.', actor.requestId);
+        emitted = action === 'delete' ? 'deleted' : 'updated';
       }
-      return { messageId };
+      return { messageId, emitted };
     });
+    if (result.emitted) {
+      publishChatEvent({ kind: 'group', action: result.emitted, conversationId: groupId, messageId });
+    }
+    return { messageId: result.messageId };
   }
 }

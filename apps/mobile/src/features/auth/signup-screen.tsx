@@ -72,10 +72,6 @@ export function SignupScreen({ onVerify }: { onVerify: (email: string) => void }
               </View>
             ) : (
               <>
-                <Text style={styles.description}>
-                  Join your circles and stay connected with friends and family.
-                </Text>
-
                 <Text style={styles.label}>DISPLAY NAME</Text>
                 <TextInput
                   accessibilityLabel="Display name"
@@ -193,7 +189,6 @@ const styles = StyleSheet.create({
   },
   brand: { color: mobileColors.ink, fontSize: 20, fontWeight: '700' },
   title: { color: mobileColors.ink, fontSize: 26, fontWeight: '700', marginBottom: 6 },
-  description: { color: mobileColors.secondary, fontSize: 14, lineHeight: 20, marginBottom: 20 },
   label: {
     color: mobileColors.body,
     fontSize: 11,

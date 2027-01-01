@@ -4,15 +4,18 @@ import { test } from 'node:test';
 import type { ActorContext } from '@circleup/common';
 import { PrismaClient } from '../generated/prisma';
 import { ChatService } from '../src/groups/chat.service';
+import { SocialService } from '../src/groups/social.service';
 
 test('circle chat history, retries, visibility and moderation', async () => {
   const db = new PrismaClient();
   const rollback = new Error('End fixture transaction');
   try {
     await db.$transaction(async tx => {
-      const chat = new ChatService({
+      const fixtureDb = {
         $transaction: (run: (client: typeof tx) => Promise<unknown>) => run(tx),
-      } as unknown as PrismaClient);
+      } as unknown as PrismaClient;
+      const chat = new ChatService(fixtureDb);
+      const social = new SocialService(fixtureDb);
       const account = async (): Promise<ActorContext> => {
         const userId = randomUUID();
         await tx.user.create({ data: {
@@ -53,6 +56,25 @@ test('circle chat history, retries, visibility and moderation', async () => {
       await assert.rejects(chat.write('delete', reply, member));
       await chat.write('delete', post, owner);
       await chat.write('send', post, member);
+      const events = async (messageId: string) => (await tx.chatNotificationEvent.findMany({
+        where: { body: { path: ['payload', 'messageId'], equals: messageId } },
+      })).map(row => (row.body as { payload: unknown }).payload);
+      assert.deepEqual(await events(post.messageId), [{
+        senderName: 'CircleUp member', groupName: 'Chat integration', preview: 'Hello',
+        messageId: post.messageId, groupId, senderId: member.userId, recipientIds: [owner.userId],
+      }]);
+
+      const friendRequest = await social.sendFriendRequest({ userId: member.userId }, owner);
+      await social.respondFriendRequest({ requestId: friendRequest.requestId, accept: true }, member);
+      const dm = { messageId: randomUUID(), peerId: member.userId, body: 'Private' };
+      await social.sendDirectMessage(dm, owner);
+      await social.sendDirectMessage(dm, owner);
+      await social.updateDirectMessage({ ...dm, body: 'Updated private message' }, owner, false);
+      await social.updateDirectMessage(dm, owner, true);
+      assert.deepEqual(await events(dm.messageId), [{
+        senderName: 'CircleUp member', preview: 'Private',
+        messageId: dm.messageId, senderId: owner.userId, recipientIds: [member.userId],
+      }]);
       assert.equal((await read(member)).messages.length, 1);
       assert.equal((await read(member)).messages[0].quote, '');
       await tx.chatMessage.createMany({ data: Array.from({ length: 50 }, (_, i) => ({

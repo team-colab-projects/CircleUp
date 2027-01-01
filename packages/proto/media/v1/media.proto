@@ -11,6 +11,8 @@ service MediaService {
   rpc CompleteUpload(CompleteUploadRequest) returns (CompleteUploadResponse);
   rpc GetDirectPhoto(GetDirectPhotoRequest) returns (GetDirectPhotoResponse);
   rpc GetGroupPhoto(GetGroupPhotoRequest) returns (GetGroupPhotoResponse);
+  rpc BatchGetDirectPhotos(BatchGetDirectPhotosRequest) returns (BatchGetDirectPhotosResponse);
+  rpc BatchGetGroupPhotos(BatchGetGroupPhotosRequest) returns (BatchGetGroupPhotosResponse);
 }
 
 message CreateUploadRequest { string group_id = 1; string filename = 2; int64 size_bytes = 3; string content_type = 4; optional string album_id = 5; optional string peer_id = 6; }
@@ -28,9 +30,13 @@ message SetCoverResponse { string album_id = 1; }
 message DeletePhotoRequest { string asset_id = 1; }
 message DeletePhotoResponse { string asset_id = 1; }
 message ListPhotosRequest { string group_id = 1; optional string album_id = 2; string cursor = 3; }
-message Photo { string asset_id = 1; string url = 2; string thumbnail = 3; string album_id = 4; bool is_cover = 5; string content_type = 6; bool can_delete = 7; }
+message Photo { string asset_id = 1; string url = 2; string thumbnail = 3; string album_id = 4; bool is_cover = 5; string content_type = 6; bool can_delete = 7; string preview_url = 8; string processing_status = 9; }
 message ListPhotosResponse { repeated Photo photos = 1; string cursor = 2; }
 message GetDirectPhotoRequest { string peer_id = 1; string asset_id = 2; }
 message GetDirectPhotoResponse { Photo photo = 1; }
 message GetGroupPhotoRequest { string group_id = 1; string asset_id = 2; }
 message GetGroupPhotoResponse { Photo photo = 1; }
+message BatchGetDirectPhotosRequest { string peer_id = 1; repeated string asset_ids = 2; }
+message BatchGetDirectPhotosResponse { repeated Photo photos = 1; }
+message BatchGetGroupPhotosRequest { string group_id = 1; repeated string asset_ids = 2; }
+message BatchGetGroupPhotosResponse { repeated Photo photos = 1; }

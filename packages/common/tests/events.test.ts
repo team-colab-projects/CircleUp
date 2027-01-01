@@ -53,6 +53,7 @@ test('all documented event names validate and reject malformed payloads', () => 
     createDomainEvent('media.upload.completed', { assetId: ID_1, groupId: ID_2, uploaderId: ID_3 }),
     createDomainEvent('event.created', { eventId: ID_1, groupId: ID_2 }),
     createDomainEvent('event.cancelled', { eventId: ID_1, groupId: ID_2 }),
+    createDomainEvent('chat.message.saved', { messageId: ID_1, groupId: ID_2, senderId: ID_3, recipientIds: [ID_2] }),
     createDomainEvent('notification.requested', {
       userId: ID_1,
       templateKey: '  group.invited  ',
@@ -77,6 +78,7 @@ test('all documented event names validate and reject malformed payloads', () => 
   assert.match(validateDomainEvent({ ...samples[0], occurredAt: '2026-12-22 10:00:00' }) ?? '', /occurredAt/);
   assert.match(validateDomainEvent({ ...samples[0], name: 'unknown.event' }) ?? '', /Unknown/);
   assert.throws(() => createDomainEvent('user.created', { userId: 'not-a-uuid' }));
+  assert.throws(() => createDomainEvent('chat.message.saved', { messageId: ID_1, senderId: ID_2, recipientIds: [] }));
   assert.throws(() =>
     createDomainEvent('notification.requested', {
       userId: ID_1,
@@ -104,5 +106,6 @@ test('routing table and queue naming helpers stay consistent with service owners
   const notificationEvents = getEventsForConsumer('notifications');
   assert.ok(notificationEvents.includes('user.created'));
   assert.ok(notificationEvents.includes('notification.requested'));
+  assert.ok(notificationEvents.includes('chat.message.saved'));
   assert.ok(!notificationEvents.includes('group.deleted'));
 });

@@ -18,7 +18,9 @@ import { randomUUID } from 'expo-crypto';
 import { previewMessageBody, useChat } from '@circleup/circles';
 import { ConnectError } from '@connectrpc/connect';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
+import { fetch as expoFetch } from 'expo/fetch';
 import { groupsClient, mediaClient, transport } from '../auth/grpc';
+import { mobileAvatarUrl } from '../avatar-upload';
 import { DiscordAvatar, DiscordIconButton } from '../../components/discord-ui';
 import { mobileColors as c } from '../mobile-styles';
 
@@ -96,7 +98,15 @@ export function CircleChat({
   token: string;
   onPressProfile?: (member: { userId: string; displayName: string; isMe: boolean }) => void;
 }) {
-  const chat = useChat(transport, groupId, randomUUID, token);
+  const realtime = useMemo(
+    () => ({
+      baseUrl: process.env.EXPO_PUBLIC_GRPC_URL ?? 'http://localhost:3000',
+      token,
+      fetcher: expoFetch as unknown as typeof globalThis.fetch,
+    }),
+    [token],
+  );
+  const chat = useChat(transport, groupId, randomUUID, token, realtime);
   const input = useRef<TextInput>(null);
   const list = useRef<FlatList<ChatRow>>(null);
   const [menuMessage, setMenuMessage] = useState<ChatEntry>();
@@ -108,35 +118,39 @@ export function CircleChat({
 
   const authHeaders = useMemo(() => ({ Authorization: `Bearer ${token}` }), [token]);
 
+  const mediaTokenKey = useMemo(() => {
+    const ids = new Set<string>();
+    for (const m of chat.messages) {
+      const match = m.body.trim().match(MEDIA_TOKEN_RE);
+      if (match?.[1]) ids.add(match[1].toLowerCase());
+    }
+    return [...ids].sort().join(',');
+  }, [chat.messages]);
+
   const loadMediaMap = useCallback(async () => {
-    if (!groupId) return;
+    if (!groupId || !mediaTokenKey) return;
+    const ids = mediaTokenKey.split(',');
     try {
       const next: Record<string, { url: string; thumbnail: string }> = {};
-      let cursor = '';
-      for (let i = 0; i < 5; i += 1) {
-        const res = await mediaClient.listPhotos(
-          { groupId, cursor: cursor || undefined },
+      for (let i = 0; i < ids.length; i += 50) {
+        const res = await mediaClient.batchGetGroupPhotos(
+          { groupId, assetIds: ids.slice(i, i + 50) },
           { headers: authHeaders },
         );
         for (const p of res.photos) {
           next[p.assetId] = {
-            url: rewriteStorageUrl(p.url),
-            thumbnail: rewriteStorageUrl(p.thumbnail),
+            url: rewriteStorageUrl(p.previewUrl || p.url),
+            thumbnail: rewriteStorageUrl(p.thumbnail || p.previewUrl || p.url),
           };
         }
-        if (!res.cursor) break;
-        cursor = res.cursor;
       }
-      setMediaMap(next);
+      setMediaMap(prev => ({ ...prev, ...next }));
     } catch {
       // Non-fatal if media service is offline.
     }
-  }, [authHeaders, groupId]);
+  }, [authHeaders, groupId, mediaTokenKey]);
 
-  const hasMediaTokens = useMemo(
-    () => chat.messages.some(m => MEDIA_TOKEN_RE.test(m.body.trim())),
-    [chat.messages],
-  );
+  const hasMediaTokens = mediaTokenKey.length > 0;
 
   useEffect(() => {
     if (!hasMediaTokens) return;
@@ -275,7 +289,7 @@ export function CircleChat({
               <Text style={s.emptySubtitle}>
                 {chat.problem
                   ? 'We will reconnect automatically when available.'
-                  : 'This is the start of your circle conversation. Say hello!'}
+                  : 'This is the beginning of the #chat channel.'}
               </Text>
             </>
           )}
@@ -342,7 +356,12 @@ export function CircleChat({
                           : undefined
                       }
                     >
-                      <DiscordAvatar name={m.author} size={40} />
+                      <DiscordAvatar
+                        name={m.author}
+                        size={40}
+                        imageUri={mobileAvatarUrl(m.avatarKey)}
+                        color={m.avatarColor || undefined}
+                      />
                     </Pressable>
                   ) : null}
 

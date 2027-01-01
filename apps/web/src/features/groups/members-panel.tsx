@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import { GroupRole, type GroupMember } from '@circleup/generated/web/groups/v1/groups_pb';
 import { groupsClient } from '../auth/grpc';
+import { webAvatarUrl } from '../../lib/avatar-upload';
 import type { WebProfileTarget } from './member-profile-modal';
 import styles from '../social/social.module.css';
 
@@ -85,14 +86,24 @@ export function MembersPanel({
                     displayName: m.displayName || 'CircleUp user',
                     role: m.role,
                     isMe,
+                    avatarKey: m.avatarKey || undefined,
+                    avatarColor: m.avatarColor || undefined,
                   })
                 }
               >
-                <span className={styles.smallAvatar}>{getInitials(m.displayName || 'C')}</span>
+                <span
+                  className={styles.smallAvatar}
+                  style={m.avatarColor ? { background: m.avatarColor } : undefined}
+                >
+                  {webAvatarUrl(m.avatarKey) ? (
+                    <img src={webAvatarUrl(m.avatarKey)} alt="" />
+                  ) : (
+                    getInitials(m.displayName || 'C')
+                  )}
+                </span>
                 <div className={styles.memberMeta}>
                   <div className={styles.nameRow}>
                     <strong>{m.displayName || 'CircleUp user'}</strong>
-                    {isMe && <span className={`${styles.chip} ${styles.chipAccent}`}>You</span>}
                   </div>
                   <small>Click to view profile</small>
                 </div>

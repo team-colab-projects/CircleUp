@@ -75,28 +75,30 @@ export class ExpensesController {
     const viewer=actor(md);
     check(/^[A-Z]{3}$/.test(where.currency ?? ''),'Currency required');
     await member(md,where.groupId);
-    const [expenses,settlements,pending]=await db.$transaction([
-      db.expense.findMany({where:{...where,deletedAt:null},orderBy:[{createdAt:"desc"},{id:"desc"}],include:{shares:true}}),
-      db.expenseSettlement.findMany({where:{...where,confirmedAt:{not:null}}}),
-      db.expenseSettlement.findMany({where:{...where,confirmedAt:null,OR:[{recipientId:viewer},{payerId:viewer}]},
-        orderBy:{createdAt:'desc'}})
-    ],{isolationLevel:'RepeatableRead'});
+    const active = {...where,deletedAt:null};
+    const [payers,shares,settlements,pending,expenses] = await db.$transaction(async tx => {
+      const cursor = request.beforeExpenseId ? await tx.expense.findFirst({ where: {...active, id:request.beforeExpenseId}, select:{ id:true,createdAt:true } }) : null;
+      check(!request.beforeExpenseId || cursor, 'History changed. Refresh expenses.');
+      return Promise.all([
+        tx.expense.groupBy({ by:['payerId'], where:active, _sum:{amountMinor:true} }),
+        tx.expenseShare.groupBy({ by:['userId'], where:{expense:active}, _sum:{amountMinor:true} }),
+        tx.expenseSettlement.groupBy({ by:['payerId','recipientId'], where:{...where,confirmedAt:{not:null}}, _sum:{amountMinor:true} }),
+        tx.expenseSettlement.findMany({where:{...where,confirmedAt:null,OR:[{recipientId:viewer},{payerId:viewer}]},orderBy:{createdAt:'desc'}}),
+        tx.expense.findMany({ where:{...active,...(cursor ? {OR:[{createdAt:{lt:cursor.createdAt}},{createdAt:cursor.createdAt,id:{lt:cursor.id}}]} : {})}, orderBy:[{createdAt:'desc'},{id:'desc'}],take:26,select:{id:true,description:true,payerId:true,amountMinor:true,createdAt:true} }),
+      ]);
+    },{isolationLevel:'RepeatableRead',maxWait:10_000,timeout:15_000});
     const net=new Map<string,bigint>();
     const add=(id:string,n:bigint)=>net.set(id,(net.get(id)??0n)+n);
-    for(const e of expenses){
-      add(e.payerId,e.amountMinor);
-      for(const s of e.shares)add(s.userId,-s.amountMinor);
-    }
-    for(const s of settlements){add(s.payerId,s.amountMinor);add(s.recipientId,-s.amountMinor);}
-    const start=request.beforeExpenseId ? expenses.findIndex(e=>e.id===request.beforeExpenseId)+1 : 0;
-    check(!request.beforeExpenseId || start>0,'History changed. Refresh expenses.');
-    const entries=expenses.slice(start,start+25).map(e=>({
+    for(const e of payers) add(e.payerId,e._sum.amountMinor??0n);
+    for(const share of shares) add(share.userId,-(share._sum.amountMinor??0n));
+    for(const settlement of settlements){const n=settlement._sum.amountMinor??0n;add(settlement.payerId,n);add(settlement.recipientId,-n);}
+    const entries=expenses.slice(0,25).map(e=>({
       expenseId:e.id,description:e.description,payerId:e.payerId,
       amountMinor:String(e.amountMinor),createdAt:e.createdAt.toISOString()
     }));
     const pendingRepayments=pending.map(s=>({settlementId:s.id,payerId:s.payerId,
       recipientId:s.recipientId,amountMinor:String(s.amountMinor)}));
-    return {entries,pendingRepayments,nextExpenseId:start+25<expenses.length ? entries[24].expenseId : '',
+    return {entries,pendingRepayments,nextExpenseId:expenses.length>25 ? entries[24].expenseId : '',
       balances:[...net].map(([userId,n])=>({userId,amountMinor:String(n)})),debts:simplify(net)};
   }
 }

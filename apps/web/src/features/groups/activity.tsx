@@ -1,9 +1,66 @@
 'use client';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { randomUuid } from '../../lib/random-uuid';
 import { Circles, type ActivitySection, type Kit } from '@circleup/circles';
 import { transport } from '../auth/grpc';
 import { albumUrl } from './album-url';
 import s from './activity.module.css';
+function ProgressiveImage({ url, placeholder }: { url: string; placeholder?: string }) {
+  const [loaded, setLoaded] = useState('');
+  useEffect(() => {
+    if (!url || !placeholder) return;
+    let active = true;
+    const image = new window.Image();
+    image.referrerPolicy = 'no-referrer';
+    image.onload = () => { if (active) setLoaded(url); };
+    image.src = url.startsWith('blob:') ? url : albumUrl(url);
+    return () => { active = false; };
+  }, [url, placeholder]);
+  const src = placeholder && loaded !== url ? placeholder : url;
+  return src ? <img src={src.startsWith('blob:') ? src : albumUrl(src)} alt="" referrerPolicy="no-referrer" /> : <span>Preparing photo</span>;
+}
+async function compressPhoto(file: File): Promise<File> {
+  if (!['image/jpeg', 'image/webp', 'image/png'].includes(file.type) || file.size < 512 * 1024) return file;
+  try {
+    const image = await createImageBitmap(file);
+    const scale = Math.min(1, 2560 / Math.max(image.width, image.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.width * scale)); canvas.height = Math.max(1, Math.round(image.height * scale));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { image.close(); return file; }
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height); image.close();
+    const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, 'image/webp', 0.86));
+    return blob && blob.size < file.size ? new File([blob], file.name.replace(/\.[^.]+$/, '') + '.webp', { type: 'image/webp' }) : file;
+  } catch { return file; }
+}
+function pickMany(camera: boolean) {
+  return new Promise<import('@circleup/circles').UploadFile[]>(resolve => {
+    const input = document.createElement('input'); input.type = 'file'; input.multiple = !camera;
+    input.accept = camera ? 'image/jpeg,image/png,image/webp' : 'image/jpeg,image/png,image/webp,video/mp4,video/webm,video/quicktime';
+    if (camera) input.capture = 'environment';
+    input.oncancel = () => resolve([]);
+    input.onchange = async () => {
+      const result: import('@circleup/circles').UploadFile[] = [];
+      for (const original of Array.from(input.files ?? []).slice(0, 20)) {
+        const file = await compressPhoto(original);
+        const previewUri = file.type.startsWith('image/') ? URL.createObjectURL(file) : undefined;
+        result.push({ name: file.name, mime: file.type, size: file.size, previewUri, release: () => { if (previewUri) URL.revokeObjectURL(previewUri); }, put: (url, progress, signal) => new Promise<void>((ok, reject) => {
+          if (signal?.aborted) { reject(Object.assign(new Error('Upload cancelled.'), { name: 'AbortError' })); return; }
+          const xhr = new XMLHttpRequest(); xhr.open('PUT', albumUrl(url)); xhr.setRequestHeader('Content-Type', file.type);
+          const onAbort = () => xhr.abort();
+          signal?.addEventListener('abort', onAbort, { once: true });
+          const cleanup = () => signal?.removeEventListener('abort', onAbort);
+          xhr.upload.onprogress = event => { if (event.lengthComputable) progress?.(event.loaded / event.total); };
+          xhr.onload = () => { cleanup(); if (xhr.status >= 200 && xhr.status < 300) ok(); else reject(new Error('Upload failed. Retry.')); };
+          xhr.onabort = () => { cleanup(); reject(Object.assign(new Error('Upload cancelled.'), { name: 'AbortError' })); };
+          xhr.onerror = () => { cleanup(); reject(new Error('Unable to reach storage. Retry.')); }; xhr.ontimeout = xhr.onerror; xhr.timeout = 120000; xhr.send(file);
+        }) });
+      }
+      resolve(result);
+    };
+    input.click();
+  });
+}
 const icons: Record<string, string> = {
   Expenses: 'M3 7h16v14H3z M3 7V5l13-3v5 M21 12h-6v4h6z',
   Events: 'M3 5h18v16H3z M7 3v4 M17 3v4 M3 10h18 M8 15h2 M14 15h2',
@@ -27,6 +84,97 @@ function Icon({ name }: { name: string }) {
     >
       <path d={icons[name]} />
     </svg>
+  );
+}
+function WebLightbox({
+  open,
+  onClose,
+  onPrev,
+  onNext,
+  actions,
+  children,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onPrev?: () => void;
+  onNext?: () => void;
+  actions?: ReactNode;
+  children?: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
+    if (open && !dialog.open) dialog.showModal();
+    if (!open && dialog.open) dialog.close();
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft' && onPrev) onPrev();
+      if (e.key === 'ArrowRight' && onNext) onNext();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [open, onPrev, onNext]);
+
+  return (
+    <dialog
+      ref={ref}
+      className={s.lightbox}
+      aria-label="Photo viewer"
+      onClose={onClose}
+      onClick={e => {
+        if (e.target === ref.current) onClose();
+      }}
+    >
+      <div className={s.lightboxTopbar}>
+        <div className={s.lightboxActions}>{actions}</div>
+        <button
+          type="button"
+          className={s.lightboxClose}
+          aria-label="Close photo viewer"
+          onClick={onClose}
+        >
+          ✕
+        </button>
+      </div>
+      <div
+        className={s.lightboxStage}
+        onClick={e => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
+        {onPrev && (
+          <button
+            type="button"
+            className={`${s.lightboxArrow} ${s.lightboxArrowLeft}`}
+            aria-label="Previous photo"
+            onClick={e => {
+              e.stopPropagation();
+              onPrev();
+            }}
+          >
+            ←
+          </button>
+        )}
+        <div className={s.lightboxMedia}>{children}</div>
+        {onNext && (
+          <button
+            type="button"
+            className={`${s.lightboxArrow} ${s.lightboxArrowRight}`}
+            aria-label="Next photo"
+            onClick={e => {
+              e.stopPropagation();
+              onNext();
+            }}
+          >
+            →
+          </button>
+        )}
+      </div>
+    </dialog>
   );
 }
 const ui: Kit = {
@@ -115,26 +263,27 @@ const ui: Kit = {
       {label}
     </button>
   ),
-  Photo: ({ url, label, on, full, contentType }) => contentType?.startsWith('video/') && full ? (
-    <div>
-      <video src={albumUrl(url)} controls playsInline style={{ maxWidth: '100%', maxHeight: '60vh' }} />
-      <button type="button" onClick={on}>Close preview</button>
+  Photo: ({ url, label, on, full, contentType, placeholder }) => contentType?.startsWith('video/') && full ? (
+    <video src={albumUrl(url)} controls playsInline className={s.lightboxVideo} />
+  ) : full ? (
+    <div className={s.full}>
+      <ProgressiveImage url={url} placeholder={placeholder} />
     </div>
   ) : (
     <button
       type="button"
       aria-label={label}
-      className={full ? s.full : s.photo}
+      className={s.photo}
       onClick={on}
     >
-      {contentType?.startsWith('video/') ? 'Video' : <img src={albumUrl(url)} alt="" referrerPolicy="no-referrer" />}
-      {full ? (
-        'Close photo'
-      ) : label.startsWith('Album') ? (
-        <span>Cover</span>
-      ) : null}
+      {contentType?.startsWith('video/') ? 'Video' : <ProgressiveImage url={url} placeholder={placeholder} />}
+      {label.startsWith('Album') ? <span>Cover</span> : null}
     </button>
   ),
+  Lightbox: WebLightbox,
+  pickMany,
+  preload: url => { if (url) { const image = new window.Image(); image.referrerPolicy = 'no-referrer'; image.src = url.startsWith('blob:') ? url : albumUrl(url); } },
+  download: url => { const link = document.createElement('a'); link.href = albumUrl(url); link.target = '_blank'; link.rel = 'noopener noreferrer'; link.download = ''; link.click(); },
   confirm: async (message) => window.confirm(message),
   pick: (camera) =>
     new Promise((resolve) => {

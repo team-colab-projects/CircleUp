@@ -1,5 +1,6 @@
 'use client';
 
+import { clearCircleCache } from '@circleup/circles';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { browserSessionClient } from './grpc';
@@ -8,6 +9,7 @@ import styles from './signup-form.module.css';
 import brandStyles from '../../components/brand.module.css';
 import { LoadingMark } from '../../components/brand';
 import { MemberWorkspace } from '../../components/member-workspace';
+import { clearWorkspaceState } from '../../lib/workspace-state';
 
 let renewal: Promise<boolean> | undefined;
 function renewSession(): Promise<boolean> {
@@ -102,6 +104,8 @@ export function LoginForm() {
       <MemberWorkspace
         email={email}
         onSignOut={() => {
+          clearWorkspaceState();
+          void clearCircleCache();
           setSignedIn(false);
           setEmail('');
         }}
@@ -110,7 +114,7 @@ export function LoginForm() {
   }
 
   return (
-    <AuthLayout title="Welcome back!">
+    <AuthLayout title="Welcome back">
       <form onSubmit={submit} className={styles.form}>
         <label>
           Email address

@@ -25,6 +25,7 @@ service GroupsService {
   rpc ListMembers(ListMembersRequest) returns (ListMembersResponse);
   rpc UpdateMemberRole(UpdateMemberRoleRequest) returns (UpdateMemberRoleResponse);
   rpc UpdateGroupState(UpdateGroupStateRequest) returns (UpdateGroupStateResponse);
+  rpc UpdateGroupAppearance(UpdateGroupAppearanceRequest) returns (UpdateGroupAppearanceResponse);
   rpc AcceptInvitation(AcceptInvitationRequest) returns (AcceptInvitationResponse);
   rpc DeclineInvitation(DeclineInvitationRequest) returns (DeclineInvitationResponse);
   rpc ListInvitations(ListInvitationsRequest) returns (ListInvitationsResponse);
@@ -58,6 +59,8 @@ message GroupSummary {
   GroupRole my_role = 6;
   google.protobuf.Timestamp created_at = 7;
   google.protobuf.Timestamp updated_at = 8;
+  string icon_key = 9;
+  string icon_color = 10;
 }
 
 message GroupMember {
@@ -66,6 +69,8 @@ message GroupMember {
   string display_name = 3;
   GroupRole role = 4;
   google.protobuf.Timestamp joined_at = 5;
+  string avatar_key = 6;
+  string avatar_color = 7;
 }
 
 message GetMembershipRequest { string group_id = 1; string user_id = 2; }
@@ -201,9 +206,21 @@ message UpdateGroupStateResponse {
   GroupStatus status = 2;
 }
 
+message UpdateGroupAppearanceRequest {
+  string group_id = 1;
+  optional string icon_color = 2;
+  bool clear_icon = 3;
+}
+message UpdateGroupAppearanceResponse {
+  string group_id = 1;
+  string icon_key = 2;
+  string icon_color = 3;
+}
+
 message ListMessagesRequest {
   string group_id = 1;
   string before = 2;
+  string after = 3;
 }
 message ListMessagesResponse {
   repeated ChatEntry messages = 1;
@@ -243,6 +260,8 @@ message ChatEntry {
   string quote = 9;
   string author_id = 10;
   optional string photo_id = 11;
+  string avatar_key = 12;
+  string avatar_color = 13;
 }
 
 message SendFriendRequestRequest {
@@ -280,6 +299,8 @@ message FriendEntry {
   string last_message_at = 6;
   string last_sender_id = 7;
   string created_at = 8;
+  string avatar_key = 9;
+  string avatar_color = 10;
 }
 message ListSocialOverviewRequest {}
 message ListSocialOverviewResponse {
@@ -290,6 +311,7 @@ message ListSocialOverviewResponse {
 message ListDirectMessagesRequest {
   string peer_id = 1;
   string before = 2;
+  string after = 3;
 }
 message ListDirectMessagesResponse {
   repeated ChatEntry messages = 1;

@@ -25,6 +25,8 @@ model DeviceToken {
   userId String @db.Uuid
   token String @unique
   platform String
+  webPushPublicKey String?
+  webPushAuthSecret String?
   revokedAt DateTime? @db.Timestamptz(3)
   @@index([userId])
   createdAt DateTime @default(now()) @db.Timestamptz(3)

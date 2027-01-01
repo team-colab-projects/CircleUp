@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger, OnModuleDestroy, Optional } from '@nestjs/common';
+import { Inject, Injectable, OnModuleDestroy } from '@nestjs/common';
 import {
   DEFAULT_PAGE_SIZE,
   GrpcAppError,
@@ -7,9 +7,7 @@ import {
   type ActorContext,
 } from '@circleup/common';
 import { Prisma, PrismaClient } from '../../generated/prisma';
-import { PreferencesService } from '../preferences/preferences.service';
 import { renderNotificationTemplate } from './notification-templates';
-import { PUSH_DISPATCHER, type PushDispatchPort } from './push-dispatch.port';
 
 export type NotificationChannelValue = 'PUSH' | 'EMAIL' | 'SMS';
 
@@ -97,13 +95,7 @@ export interface EnqueueOptions {
 
 @Injectable()
 export class NotificationsService implements OnModuleDestroy {
-  private readonly logger = new Logger(NotificationsService.name);
-
-  constructor(
-    @Inject(PrismaClient) private readonly db: PrismaClient,
-    @Inject(PUSH_DISPATCHER) private readonly pushDispatcher: PushDispatchPort,
-    @Optional() @Inject(PreferencesService) private readonly preferences?: PreferencesService,
-  ) {}
+  constructor(@Inject(PrismaClient) private readonly db: PrismaClient) {}
 
   async onModuleDestroy(): Promise<void> {
     await this.db.$disconnect();
@@ -118,29 +110,54 @@ export class NotificationsService implements OnModuleDestroy {
     const templateKey = parseNonEmpty(input.templateKey, 'templateKey', 120, actor.requestId);
     const deduplicationKey = parseNonEmpty(input.deduplicationKey, 'deduplicationKey', 256, actor.requestId);
     const channel = parseChannel(input.channel, actor.requestId);
-    const payload = options.payload ?? {};
-    const rendered = renderNotificationTemplate(templateKey, payload);
+    let payload = options.payload ?? {};
+    if (templateKey === 'call.incoming') {
+      const route = input.incomingCall as Record<string, unknown> | undefined;
+      const callId = parseUuid(route?.callId, 'callId', actor.requestId);
+      const conversationId = parseUuid(route?.conversationId, 'conversationId', actor.requestId);
+      const expiresAt = Number(route?.expiresAtEpochSeconds);
+      const now = Math.floor(Date.now() / 1000);
+      if (!Number.isInteger(expiresAt) || expiresAt <= 0 || expiresAt > now + 60) {
+        throw GrpcAppError.invalidArgument('Invalid incoming call expiry.', actor.requestId);
+      }
+      payload = { callId, conversationId, expiresAt: Math.min(expiresAt, now + 30) };
+    }
+    const { category } = renderNotificationTemplate(templateKey, payload);
+    const existing = await this.db.notification.findUnique({ where: { deduplicationKey }, select: { id: true } });
+    if (existing) return { notificationId: existing.id };
 
-    // Idempotent deduplication by deduplicationKey.
-    const existing = await this.db.notification.findUnique({
-      where: { deduplicationKey },
-      select: { id: true },
-    });
-    if (existing) {
-      return { notificationId: existing.id };
+    let devices: { id: string }[] = [];
+    if (channel === 'PUSH') {
+      const preference = await this.db.notificationPreference.findUnique({
+        where: { userId_channel_category: { userId, channel, category } },
+      });
+      if (preference?.enabled !== false) {
+        devices = await this.db.deviceToken.findMany({
+          where: { userId, revokedAt: null, OR: [
+            { platform: 'WEB', webPushPublicKey: { not: null }, webPushAuthSecret: { not: null } },
+            { platform: 'ANDROID' },
+          ] }, select: { id: true },
+        });
+      }
     }
 
-    let notification;
     try {
-      notification = await this.db.notification.create({
+      // A nested write commits the inbox entry and its jobs together without an interactive transaction.
+      // The delivery worker rechecks token ownership and preferences before sending.
+      const nextAttemptAt = new Date();
+      const deliveries = devices.map(device => ({
+        channel: 'PUSH' as const,
+        destinationRef: device.id,
+        nextAttemptAt,
+      }));
+      const notification = await this.db.notification.create({
         data: {
-          userId,
-          templateKey,
-          payload: payload as Prisma.InputJsonValue,
-          deduplicationKey,
+          userId, templateKey, payload: payload as Prisma.InputJsonValue, deduplicationKey,
+          ...(deliveries.length ? { deliveries: { createMany: { data: deliveries } } } : {}),
         },
         select: { id: true },
       });
+      return { notificationId: notification.id };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const duplicate = await this.db.notification.findUnique({
@@ -151,63 +168,6 @@ export class NotificationsService implements OnModuleDestroy {
       }
       throw error;
     }
-
-    // Check user notification preference (respecting guardian locks) before dispatching push.
-    let allowed = true;
-    if (this.preferences) {
-      const check = await this.preferences
-        .checkPreference({
-          userId,
-          channel: ChannelProto[channel],
-          category: rendered.category,
-        })
-        .catch(() => ({ allowed: true }));
-      allowed = check.allowed;
-    }
-
-    if (channel === 'PUSH' && allowed) {
-      const destinationRef = `user:${userId}`;
-      const result = await this.pushDispatcher
-        .dispatchPush({
-          notificationId: notification.id,
-          userId,
-          templateKey,
-          title: rendered.title,
-          body: rendered.body,
-          category: rendered.category,
-          deduplicationKey,
-        })
-        .catch(err => {
-          const message = err instanceof Error ? err.message : 'push error';
-          this.logger.warn(JSON.stringify({ msg: 'push_handoff_failed', notificationId: notification.id, error: message }));
-          return { dispatched: false, deliveredCount: 0, failedCount: 1, providerMessageIds: [] };
-        });
-
-      const status = result.dispatched && result.deliveredCount > 0 ? 'SENT' : result.failedCount > 0 ? 'FAILED' : 'PENDING';
-      await this.db.notificationDelivery
-        .create({
-          data: {
-            notificationId: notification.id,
-            channel: 'PUSH',
-            destinationRef,
-            status,
-            attempts: result.dispatched || result.failedCount > 0 ? 1 : 0,
-          },
-        })
-        .catch(() => undefined);
-    }
-
-    this.logger.log(
-      JSON.stringify({
-        msg: 'notification_enqueued',
-        notificationId: notification.id,
-        templateKey,
-        channel,
-        allowed,
-        requestId: actor.requestId,
-      }),
-    );
-    return { notificationId: notification.id };
   }
 
   async listNotifications(input: Record<string, unknown>, actor: ActorContext) {

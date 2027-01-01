@@ -1,3 +1,5 @@
+import { Image as ExpoImage } from 'expo-image';
+import { clearCircleCache } from '@circleup/circles';
 import Feather from '@expo/vector-icons/Feather';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -16,6 +18,7 @@ import { RecoveryScreen, readRecoveryLink, type RecoveryMode } from './recovery-
 import { SignupScreen } from './signup-screen';
 import { restoreSession, saveSession, revokeSession } from './session';
 import { loginClient } from './grpc';
+import { revokeMobilePush } from '../notifications/mobile-push';
 import { WorkspaceHub } from '../workspace-hub';
 import { mobileColors } from '../mobile-styles';
 import { BrandMark, KeyboardSafeContainer } from '../../components/discord-ui';
@@ -106,7 +109,10 @@ export function LoginScreen() {
     setPending(true);
     setError('');
     try {
+      if (accessToken) await revokeMobilePush(accessToken);
       await revokeSession();
+      await clearCircleCache();
+      await Promise.all([ExpoImage.clearDiskCache(), ExpoImage.clearMemoryCache()]);
       setAccessToken(undefined);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to sign out. Try again.');
@@ -215,10 +221,7 @@ export function LoginScreen() {
             </View>
 
             <Text accessibilityRole="header" style={styles.title}>
-              Welcome back!
-            </Text>
-            <Text style={styles.subtitle}>
-              We are excited to see you again in your circles.
+              Welcome back
             </Text>
 
             <Text style={styles.label}>EMAIL</Text>
@@ -358,8 +361,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   brand: { color: mobileColors.ink, fontSize: 20, fontWeight: '700' },
-  title: { color: mobileColors.ink, fontSize: 26, fontWeight: '700', marginBottom: 6 },
-  subtitle: { color: mobileColors.secondary, fontSize: 14, lineHeight: 20, marginBottom: 20 },
+  title: { color: mobileColors.ink, fontSize: 26, fontWeight: '700', marginBottom: 20 },
   label: {
     color: mobileColors.body,
     fontSize: 11,

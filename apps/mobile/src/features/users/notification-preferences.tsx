@@ -4,7 +4,7 @@ import { StyleSheet, Switch, Text, View } from 'react-native';
 import { Channel, type NotificationPreference } from '@circleup/generated/web/notifications/v1/notifications_pb';
 import { notificationsClient } from '../auth/grpc';
 
-const categories = ['safety', 'location', 'calls', 'events', 'expenses', 'media', 'groups', 'system'];
+const categories = ['safety', 'location', 'calls', 'messages', 'events', 'expenses', 'media', 'groups', 'system'];
 const channels = [[Channel.PUSH, 'Push'], [Channel.EMAIL, 'Email'], [Channel.SMS, 'SMS']] as const;
 
 export function NotificationPreferences({ accessToken }: { accessToken: string }) {

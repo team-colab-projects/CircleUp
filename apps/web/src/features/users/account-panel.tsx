@@ -2,15 +2,16 @@
 
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react';
 import { ConnectError } from '@connectrpc/connect';
-import { identityClient, browserSessionClient } from '../auth/grpc';
+import { identityClient } from '../auth/grpc';
 import { NotificationPreferences } from './notification-preferences';
+import { signOutWithWebPush } from '../notifications/web-push';
 import {
   CUSTOM_SWATCHES,
-  fileToDataUrl,
   loadProfileCustomization,
   saveProfileCustomization,
   type ProfileCustomization,
 } from '../../lib/customization-store';
+import { deleteSharedIcon, uploadSharedIcon, webAvatarUrl } from '../../lib/avatar-upload';
 import formStyles from '../auth/signup-form.module.css';
 import socialStyles from '../social/social.module.css';
 import styles from './account-panel.module.css';
@@ -41,7 +42,12 @@ export function AccountPanel({
         if (!controller.signal.aborted) {
           setAccount(result);
           setName(result.displayName);
-          setCustom(loadProfileCustomization(result.userId));
+          const local = loadProfileCustomization(result.userId);
+          setCustom({
+            ...local,
+            avatarDataUrl: webAvatarUrl(result.avatarKey),
+            avatarColor: result.avatarColor || local.avatarColor,
+          });
         }
       })
       .catch(reason => {
@@ -52,26 +58,45 @@ export function AccountPanel({
 
   async function handleAvatarUpload(e: ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !account) return;
+    setPending(true);
+    setError('');
+    setMessage('');
     try {
-      const dataUrl = await fileToDataUrl(file);
-      const next = { ...custom, avatarDataUrl: dataUrl };
+      const avatarKey = await uploadSharedIcon(file);
+      const avatarUrl = webAvatarUrl(avatarKey);
+      const next = { ...custom, avatarDataUrl: avatarUrl };
       setCustom(next);
+      setAccount(previous => previous && { ...previous, avatarKey });
       saveProfileCustomization(account.userId, next);
       onProfileChange?.(name.trim() || account.displayName, next);
       setMessage('Profile icon updated.');
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : 'Unable to read image.');
+      setError(reason instanceof Error ? reason.message : 'Unable to upload image.');
+    } finally {
+      setPending(false);
     }
   }
 
-  function removeAvatarPhoto() {
+  async function removeAvatarPhoto() {
     if (!account) return;
-    const next = { ...custom, avatarDataUrl: undefined };
-    setCustom(next);
-    saveProfileCustomization(account.userId, next);
-    onProfileChange?.(name.trim() || account.displayName, next);
-    setMessage('Profile icon removed.');
+    setPending(true);
+    setError('');
+    setMessage('');
+    try {
+      await deleteSharedIcon();
+      const next = { ...custom, avatarDataUrl: undefined };
+      setCustom(next);
+      setAccount(previous => previous && { ...previous, avatarKey: undefined });
+      saveProfileCustomization(account.userId, next);
+      onProfileChange?.(name.trim() || account.displayName, next);
+      setMessage('Profile icon removed.');
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Unable to remove icon.');
+    } finally {
+      setPending(false);
+    }
   }
 
   async function save(event: FormEvent<HTMLFormElement>) {
@@ -82,10 +107,16 @@ export function AccountPanel({
     setMessage('');
     try {
       let nextName = account.displayName;
-      if (name.trim() && name.trim() !== account.displayName) {
-        const result = await identityClient.updateProfile({ displayName: name.trim() });
+      const trimmedName = name.trim();
+      const nameChanged = Boolean(trimmedName && trimmedName !== account.displayName);
+      const colorChanged = (custom.avatarColor ?? '') !== (account.avatarColor ?? '');
+      if (nameChanged || colorChanged) {
+        const result = await identityClient.updateProfile({
+          ...(nameChanged ? { displayName: trimmedName } : {}),
+          ...(colorChanged ? { avatarColor: custom.avatarColor ?? '' } : {}),
+        });
         nextName = result.displayName;
-        setAccount(previous => previous && { ...previous, displayName: result.displayName });
+        setAccount(previous => previous && { ...previous, displayName: result.displayName, avatarColor: result.avatarColor });
         setName(result.displayName);
       }
       saveProfileCustomization(account.userId, custom);
@@ -102,7 +133,7 @@ export function AccountPanel({
     setPending(true);
     setError('');
     try {
-      await browserSessionClient.signOut({});
+      await signOutWithWebPush();
       onSignOut();
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage);
@@ -179,7 +210,7 @@ export function AccountPanel({
                   <input type="file" accept="image/*" hidden onChange={e => void handleAvatarUpload(e)} />
                 </label>
                 {custom.avatarDataUrl && (
-                  <button type="button" className={socialStyles.dangerBtn} onClick={removeAvatarPhoto}>
+                  <button type="button" className={socialStyles.dangerBtn} disabled={pending} onClick={() => void removeAvatarPhoto()}>
                     Remove
                   </button>
                 )}
@@ -277,7 +308,7 @@ export function AccountPanel({
           Sign out
         </button>
       </div>
-      {account && <NotificationPreferences />}
+      {account && <NotificationPreferences userId={account.userId} />}
     </section>
   );
 }

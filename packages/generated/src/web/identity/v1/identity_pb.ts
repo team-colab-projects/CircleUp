@@ -12,7 +12,7 @@ import type { Message } from "@bufbuild/protobuf";
  * Describes the file identity/v1/identity.proto.
  */
 export const file_identity_v1_identity: GenFile = /*@__PURE__*/
-  fileDesc("ChppZGVudGl0eS92MS9pZGVudGl0eS5wcm90bxILaWRlbnRpdHkudjEivgEKE1JlZ2lzdGVyVXNlclJlcXVlc3QSDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkSFQoNZGF0ZV9vZl9iaXJ0aBgDIAEoCRIRCglyZWdpb25faWQYBCABKAkSHAoPb3JnYW5pemF0aW9uX2lkGAUgASgJSACIAQESGQoMZGlzcGxheV9uYW1lGAYgASgJSAGIAQFCEgoQX29yZ2FuaXphdGlvbl9pZEIPCg1fZGlzcGxheV9uYW1lIlUKFFJlZ2lzdGVyVXNlclJlc3BvbnNlEg8KB3VzZXJfaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhYKDmFjY291bnRfc3RhdHVzGAMgASgJIiEKDkdldFVzZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiUAoPR2V0VXNlclJlc3BvbnNlEg8KB3VzZXJfaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhYKDmFjY291bnRfc3RhdHVzGAMgASgJIg4KDEdldE1lUmVxdWVzdCK6AgoNR2V0TWVSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJEg0KBWVtYWlsGAIgASgJEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRIXCgphdmF0YXJfa2V5GAQgASgJSACIAQESFgoOYWNjb3VudF9zdGF0dXMYBSABKAkSFAoMYWNjb3VudF9yb2xlGAYgASgJEhUKDWRhdGVfb2ZfYmlydGgYByABKAkSFgoJcmVnaW9uX2lkGAggASgJSAGIAQESHAoPb3JnYW5pemF0aW9uX2lkGAkgASgJSAKIAQESLgoKY3JlYXRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCDQoLX2F2YXRhcl9rZXlCDAoKX3JlZ2lvbl9pZEISChBfb3JnYW5pemF0aW9uX2lkIoABChRVcGRhdGVQcm9maWxlUmVxdWVzdBIZCgxkaXNwbGF5X25hbWUYASABKAlIAIgBARIXCgphdmF0YXJfa2V5GAIgASgJSAGIAQESFAoMY2xlYXJfYXZhdGFyGAMgASgIQg8KDV9kaXNwbGF5X25hbWVCDQoLX2F2YXRhcl9rZXkilgEKFVVwZGF0ZVByb2ZpbGVSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJEhQKDGRpc3BsYXlfbmFtZRgCIAEoCRIXCgphdmF0YXJfa2V5GAMgASgJSACIAQESLgoKdXBkYXRlZF9hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBCDQoLX2F2YXRhcl9rZXkyxAIKD0lkZW50aXR5U2VydmljZRJTCgxSZWdpc3RlclVzZXISIC5pZGVudGl0eS52MS5SZWdpc3RlclVzZXJSZXF1ZXN0GiEuaWRlbnRpdHkudjEuUmVnaXN0ZXJVc2VyUmVzcG9uc2USRAoHR2V0VXNlchIbLmlkZW50aXR5LnYxLkdldFVzZXJSZXF1ZXN0GhwuaWRlbnRpdHkudjEuR2V0VXNlclJlc3BvbnNlEj4KBUdldE1lEhkuaWRlbnRpdHkudjEuR2V0TWVSZXF1ZXN0GhouaWRlbnRpdHkudjEuR2V0TWVSZXNwb25zZRJWCg1VcGRhdGVQcm9maWxlEiEuaWRlbnRpdHkudjEuVXBkYXRlUHJvZmlsZVJlcXVlc3QaIi5pZGVudGl0eS52MS5VcGRhdGVQcm9maWxlUmVzcG9uc2ViBnByb3RvMw", [file_google_protobuf_timestamp]);
+  fileDesc("ChppZGVudGl0eS92MS9pZGVudGl0eS5wcm90bxILaWRlbnRpdHkudjEivgEKE1JlZ2lzdGVyVXNlclJlcXVlc3QSDQoFZW1haWwYASABKAkSEAoIcGFzc3dvcmQYAiABKAkSFQoNZGF0ZV9vZl9iaXJ0aBgDIAEoCRIRCglyZWdpb25faWQYBCABKAkSHAoPb3JnYW5pemF0aW9uX2lkGAUgASgJSACIAQESGQoMZGlzcGxheV9uYW1lGAYgASgJSAGIAQFCEgoQX29yZ2FuaXphdGlvbl9pZEIPCg1fZGlzcGxheV9uYW1lIlUKFFJlZ2lzdGVyVXNlclJlc3BvbnNlEg8KB3VzZXJfaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhYKDmFjY291bnRfc3RhdHVzGAMgASgJIiEKDkdldFVzZXJSZXF1ZXN0Eg8KB3VzZXJfaWQYASABKAkiegoPR2V0VXNlclJlc3BvbnNlEg8KB3VzZXJfaWQYASABKAkSFAoMZGlzcGxheV9uYW1lGAIgASgJEhYKDmFjY291bnRfc3RhdHVzGAMgASgJEhIKCmF2YXRhcl9rZXkYBCABKAkSFAoMYXZhdGFyX2NvbG9yGAUgASgJIg4KDEdldE1lUmVxdWVzdCLmAgoNR2V0TWVSZXNwb25zZRIPCgd1c2VyX2lkGAEgASgJEg0KBWVtYWlsGAIgASgJEhQKDGRpc3BsYXlfbmFtZRgDIAEoCRIXCgphdmF0YXJfa2V5GAQgASgJSACIAQESFgoOYWNjb3VudF9zdGF0dXMYBSABKAkSFAoMYWNjb3VudF9yb2xlGAYgASgJEhUKDWRhdGVfb2ZfYmlydGgYByABKAkSFgoJcmVnaW9uX2lkGAggASgJSAGIAQESHAoPb3JnYW5pemF0aW9uX2lkGAkgASgJSAKIAQESLgoKY3JlYXRlZF9hdBgKIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXASGQoMYXZhdGFyX2NvbG9yGAsgASgJSAOIAQFCDQoLX2F2YXRhcl9rZXlCDAoKX3JlZ2lvbl9pZEISChBfb3JnYW5pemF0aW9uX2lkQg8KDV9hdmF0YXJfY29sb3IirAEKFFVwZGF0ZVByb2ZpbGVSZXF1ZXN0EhkKDGRpc3BsYXlfbmFtZRgBIAEoCUgAiAEBEhcKCmF2YXRhcl9rZXkYAiABKAlIAYgBARIUCgxjbGVhcl9hdmF0YXIYAyABKAgSGQoMYXZhdGFyX2NvbG9yGAQgASgJSAKIAQFCDwoNX2Rpc3BsYXlfbmFtZUINCgtfYXZhdGFyX2tleUIPCg1fYXZhdGFyX2NvbG9yIsIBChVVcGRhdGVQcm9maWxlUmVzcG9uc2USDwoHdXNlcl9pZBgBIAEoCRIUCgxkaXNwbGF5X25hbWUYAiABKAkSFwoKYXZhdGFyX2tleRgDIAEoCUgAiAEBEi4KCnVwZGF0ZWRfYXQYBCABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wEhkKDGF2YXRhcl9jb2xvchgFIAEoCUgBiAEBQg0KC19hdmF0YXJfa2V5Qg8KDV9hdmF0YXJfY29sb3IiSwoTVXBsb2FkQXZhdGFyUmVxdWVzdBIQCghncm91cF9pZBgBIAEoCRIUCgxjb250ZW50X3R5cGUYAiABKAkSDAoEZGF0YRgDIAEoDCIqChRVcGxvYWRBdmF0YXJSZXNwb25zZRISCgphdmF0YXJfa2V5GAEgASgJIicKE0RlbGV0ZUF2YXRhclJlcXVlc3QSEAoIZ3JvdXBfaWQYASABKAkiJwoURGVsZXRlQXZhdGFyUmVzcG9uc2USDwoHZGVsZXRlZBgBIAEoCCIlChBHZXRBdmF0YXJSZXF1ZXN0EhEKCWF2YXRhcl9pZBgBIAEoCSI3ChFHZXRBdmF0YXJSZXNwb25zZRIUCgxjb250ZW50X3R5cGUYASABKAkSDAoEZGF0YRgCIAEoDDK6BAoPSWRlbnRpdHlTZXJ2aWNlElMKDFJlZ2lzdGVyVXNlchIgLmlkZW50aXR5LnYxLlJlZ2lzdGVyVXNlclJlcXVlc3QaIS5pZGVudGl0eS52MS5SZWdpc3RlclVzZXJSZXNwb25zZRJECgdHZXRVc2VyEhsuaWRlbnRpdHkudjEuR2V0VXNlclJlcXVlc3QaHC5pZGVudGl0eS52MS5HZXRVc2VyUmVzcG9uc2USPgoFR2V0TWUSGS5pZGVudGl0eS52MS5HZXRNZVJlcXVlc3QaGi5pZGVudGl0eS52MS5HZXRNZVJlc3BvbnNlElYKDVVwZGF0ZVByb2ZpbGUSIS5pZGVudGl0eS52MS5VcGRhdGVQcm9maWxlUmVxdWVzdBoiLmlkZW50aXR5LnYxLlVwZGF0ZVByb2ZpbGVSZXNwb25zZRJTCgxVcGxvYWRBdmF0YXISIC5pZGVudGl0eS52MS5VcGxvYWRBdmF0YXJSZXF1ZXN0GiEuaWRlbnRpdHkudjEuVXBsb2FkQXZhdGFyUmVzcG9uc2USUwoMRGVsZXRlQXZhdGFyEiAuaWRlbnRpdHkudjEuRGVsZXRlQXZhdGFyUmVxdWVzdBohLmlkZW50aXR5LnYxLkRlbGV0ZUF2YXRhclJlc3BvbnNlEkoKCUdldEF2YXRhchIdLmlkZW50aXR5LnYxLkdldEF2YXRhclJlcXVlc3QaHi5pZGVudGl0eS52MS5HZXRBdmF0YXJSZXNwb25zZWIGcHJvdG8z", [file_google_protobuf_timestamp]);
 
 /**
  * @generated from message identity.v1.RegisterUserRequest
@@ -118,6 +118,16 @@ export type GetUserResponse = Message<"identity.v1.GetUserResponse"> & {
    * @generated from field: string account_status = 3;
    */
   accountStatus: string;
+
+  /**
+   * @generated from field: string avatar_key = 4;
+   */
+  avatarKey: string;
+
+  /**
+   * @generated from field: string avatar_color = 5;
+   */
+  avatarColor: string;
 };
 
 /**
@@ -193,6 +203,11 @@ export type GetMeResponse = Message<"identity.v1.GetMeResponse"> & {
    * @generated from field: google.protobuf.Timestamp created_at = 10;
    */
   createdAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: optional string avatar_color = 11;
+   */
+  avatarColor?: string | undefined;
 };
 
 /**
@@ -220,6 +235,11 @@ export type UpdateProfileRequest = Message<"identity.v1.UpdateProfileRequest"> &
    * @generated from field: bool clear_avatar = 3;
    */
   clearAvatar: boolean;
+
+  /**
+   * @generated from field: optional string avatar_color = 4;
+   */
+  avatarColor?: string | undefined;
 };
 
 /**
@@ -252,6 +272,11 @@ export type UpdateProfileResponse = Message<"identity.v1.UpdateProfileResponse">
    * @generated from field: google.protobuf.Timestamp updated_at = 4;
    */
   updatedAt?: Timestamp | undefined;
+
+  /**
+   * @generated from field: optional string avatar_color = 5;
+   */
+  avatarColor?: string | undefined;
 };
 
 /**
@@ -260,6 +285,123 @@ export type UpdateProfileResponse = Message<"identity.v1.UpdateProfileResponse">
  */
 export const UpdateProfileResponseSchema: GenMessage<UpdateProfileResponse> = /*@__PURE__*/
   messageDesc(file_identity_v1_identity, 7);
+
+/**
+ * @generated from message identity.v1.UploadAvatarRequest
+ */
+export type UploadAvatarRequest = Message<"identity.v1.UploadAvatarRequest"> & {
+  /**
+   * @generated from field: string group_id = 1;
+   */
+  groupId: string;
+
+  /**
+   * @generated from field: string content_type = 2;
+   */
+  contentType: string;
+
+  /**
+   * @generated from field: bytes data = 3;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message identity.v1.UploadAvatarRequest.
+ * Use `create(UploadAvatarRequestSchema)` to create a new message.
+ */
+export const UploadAvatarRequestSchema: GenMessage<UploadAvatarRequest> = /*@__PURE__*/
+  messageDesc(file_identity_v1_identity, 8);
+
+/**
+ * @generated from message identity.v1.UploadAvatarResponse
+ */
+export type UploadAvatarResponse = Message<"identity.v1.UploadAvatarResponse"> & {
+  /**
+   * @generated from field: string avatar_key = 1;
+   */
+  avatarKey: string;
+};
+
+/**
+ * Describes the message identity.v1.UploadAvatarResponse.
+ * Use `create(UploadAvatarResponseSchema)` to create a new message.
+ */
+export const UploadAvatarResponseSchema: GenMessage<UploadAvatarResponse> = /*@__PURE__*/
+  messageDesc(file_identity_v1_identity, 9);
+
+/**
+ * @generated from message identity.v1.DeleteAvatarRequest
+ */
+export type DeleteAvatarRequest = Message<"identity.v1.DeleteAvatarRequest"> & {
+  /**
+   * @generated from field: string group_id = 1;
+   */
+  groupId: string;
+};
+
+/**
+ * Describes the message identity.v1.DeleteAvatarRequest.
+ * Use `create(DeleteAvatarRequestSchema)` to create a new message.
+ */
+export const DeleteAvatarRequestSchema: GenMessage<DeleteAvatarRequest> = /*@__PURE__*/
+  messageDesc(file_identity_v1_identity, 10);
+
+/**
+ * @generated from message identity.v1.DeleteAvatarResponse
+ */
+export type DeleteAvatarResponse = Message<"identity.v1.DeleteAvatarResponse"> & {
+  /**
+   * @generated from field: bool deleted = 1;
+   */
+  deleted: boolean;
+};
+
+/**
+ * Describes the message identity.v1.DeleteAvatarResponse.
+ * Use `create(DeleteAvatarResponseSchema)` to create a new message.
+ */
+export const DeleteAvatarResponseSchema: GenMessage<DeleteAvatarResponse> = /*@__PURE__*/
+  messageDesc(file_identity_v1_identity, 11);
+
+/**
+ * @generated from message identity.v1.GetAvatarRequest
+ */
+export type GetAvatarRequest = Message<"identity.v1.GetAvatarRequest"> & {
+  /**
+   * @generated from field: string avatar_id = 1;
+   */
+  avatarId: string;
+};
+
+/**
+ * Describes the message identity.v1.GetAvatarRequest.
+ * Use `create(GetAvatarRequestSchema)` to create a new message.
+ */
+export const GetAvatarRequestSchema: GenMessage<GetAvatarRequest> = /*@__PURE__*/
+  messageDesc(file_identity_v1_identity, 12);
+
+/**
+ * @generated from message identity.v1.GetAvatarResponse
+ */
+export type GetAvatarResponse = Message<"identity.v1.GetAvatarResponse"> & {
+  /**
+   * @generated from field: string content_type = 1;
+   */
+  contentType: string;
+
+  /**
+   * @generated from field: bytes data = 2;
+   */
+  data: Uint8Array;
+};
+
+/**
+ * Describes the message identity.v1.GetAvatarResponse.
+ * Use `create(GetAvatarResponseSchema)` to create a new message.
+ */
+export const GetAvatarResponseSchema: GenMessage<GetAvatarResponse> = /*@__PURE__*/
+  messageDesc(file_identity_v1_identity, 13);
 
 /**
  * @generated from service identity.v1.IdentityService
@@ -296,6 +438,30 @@ export const IdentityService: GenService<{
     methodKind: "unary";
     input: typeof UpdateProfileRequestSchema;
     output: typeof UpdateProfileResponseSchema;
+  },
+  /**
+   * @generated from rpc identity.v1.IdentityService.UploadAvatar
+   */
+  uploadAvatar: {
+    methodKind: "unary";
+    input: typeof UploadAvatarRequestSchema;
+    output: typeof UploadAvatarResponseSchema;
+  },
+  /**
+   * @generated from rpc identity.v1.IdentityService.DeleteAvatar
+   */
+  deleteAvatar: {
+    methodKind: "unary";
+    input: typeof DeleteAvatarRequestSchema;
+    output: typeof DeleteAvatarResponseSchema;
+  },
+  /**
+   * @generated from rpc identity.v1.IdentityService.GetAvatar
+   */
+  getAvatar: {
+    methodKind: "unary";
+    input: typeof GetAvatarRequestSchema;
+    output: typeof GetAvatarResponseSchema;
   },
 }> = /*@__PURE__*/
   serviceDesc(file_identity_v1_identity, 0);

@@ -2,7 +2,7 @@ import { request as httpRequest, type IncomingMessage, type ServerResponse } fro
 import { request as httpsRequest } from 'node:https';
 
 const prefix = '/api/v1/album-storage/';
-const photoKey = /^photos\/[0-9a-f-]{36}(?:\.thumb)?$/i;
+const photoKey = /^photos\/[0-9a-f-]{36}(?:\.thumb|\.thumb\.webp|\.preview\.webp)?$/i;
 const uploadKey = /^staging\/[0-9a-f-]{36}$/i;
 const maxUploadBytes = 50 * 1024 * 1024;
 
@@ -39,7 +39,7 @@ export function albumStorage(origin: string, bucket: string) {
       timeout: 30000,
     }, result => {
       res.statusCode = result.statusCode ?? 502;
-      res.setHeader('Cache-Control', 'private, no-store');
+      res.setHeader('Cache-Control', get && result.statusCode === 200 ? 'private, max-age=120' : 'private, no-store');
       for (const header of ['content-type', 'content-length', 'etag']) {
         const value = result.headers[header];
         if (value !== undefined) res.setHeader(header, value);

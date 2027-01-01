@@ -22,6 +22,20 @@ export function resolveNotificationRoute(
   return 'notifications';
 }
 
+function notificationTimeNanos(item: NotificationItem): bigint {
+  if (!item.createdAt) return 0n;
+  return BigInt(item.createdAt.seconds) * 1_000_000_000n + BigInt(item.createdAt.nanos);
+}
+
+function sortNotifications(list: readonly NotificationItem[]): NotificationItem[] {
+  return [...list].sort((a, b) => {
+    if (a.read !== b.read) return a.read ? 1 : -1;
+    const diff = notificationTimeNanos(b) - notificationTimeNanos(a);
+    if (diff !== 0n) return diff > 0n ? 1 : -1;
+    return b.id.localeCompare(a.id);
+  });
+}
+
 export function NotificationsScreen({
   accessToken,
   onUnreadCountChange,
@@ -47,7 +61,7 @@ export function NotificationsScreen({
         { page: { limit: 40 } },
         { headers: { Authorization: `Bearer ${accessToken}` } },
       );
-      setItems(res.items);
+      setItems(sortNotifications(res.items));
       setUnreadCount(res.unreadCount);
       onUnreadCountChange?.(res.unreadCount);
       setError('');

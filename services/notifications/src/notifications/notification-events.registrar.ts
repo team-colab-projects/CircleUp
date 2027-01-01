@@ -19,6 +19,28 @@ export class NotificationEventsRegistrar implements OnModuleInit {
   ) {}
 
   onModuleInit(): void {
+    this.consumer.registerHandler('chat.message.saved', async ({ payload, requestId }) => {
+      const { messageId, groupId, senderId, recipientIds } = payload;
+      for (const userId of new Set(recipientIds)) {
+        if (userId === senderId) continue;
+        await this.notifications.enqueueNotification(
+          {
+            userId,
+            templateKey: 'chat.message.saved',
+            deduplicationKey: `chat:${groupId ?? 'direct'}:${messageId}:${userId}`,
+            channel: 'PUSH',
+          },
+          systemActor(userId, requestId),
+          { payload: {
+            ...(groupId ? { groupId } : { peerId: senderId }),
+            ...(payload.senderName && { senderName: payload.senderName }),
+            ...(groupId && payload.groupName && { groupName: payload.groupName }),
+            ...(payload.preview && { preview: payload.preview }),
+          } },
+        );
+      }
+    });
+
     this.consumer.registerHandler('user.created', async event => {
       await this.notifications.enqueueNotification(
         {

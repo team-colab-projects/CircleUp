@@ -1,7 +1,7 @@
 import { Controller, Inject } from '@nestjs/common';
 import { Metadata } from '@grpc/grpc-js';
 import { GrpcMethod, RpcException } from '@nestjs/microservices';
-import { requireActorContext, toGrpcErrorPayload } from '@circleup/common';
+import { GrpcAppError, requireActorContext, toGrpcErrorPayload } from '@circleup/common';
 import { NotificationsService } from './notifications.service';
 
 @Controller()
@@ -19,7 +19,16 @@ export class NotificationsController {
 
   @GrpcMethod('NotificationsService', 'EnqueueNotification')
   enqueueNotification(input: Record<string, unknown>, metadata: Metadata) {
-    return this.run(metadata, actor => this.notifications.enqueueNotification(input, actor));
+    return this.run(metadata, actor => {
+      const template = typeof input.templateKey === 'string' ? input.templateKey.trim() : undefined;
+      const key = typeof input.deduplicationKey === 'string' ? input.deduplicationKey.trim() : '';
+      if (template === 'chat.message.saved' || key.startsWith('chat:') ||
+          ((template === 'call.incoming' || input.incomingCall || key.startsWith('call:')) &&
+            metadata.get('x-circleup-internal-calls')[0] !== '1')) {
+        throw GrpcAppError.permissionDenied('This notification must be created by the originating service.', actor.requestId);
+      }
+      return this.notifications.enqueueNotification(input, actor);
+    });
   }
 
   @GrpcMethod('NotificationsService', 'ListNotifications')

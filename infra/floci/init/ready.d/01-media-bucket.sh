@@ -13,4 +13,4 @@ aws --endpoint-url="$ENDPOINT" s3api put-bucket-lifecycle-configuration \
 
 aws --endpoint-url="$ENDPOINT" s3api put-bucket-cors \
   --bucket "$BUCKET" \
-  --cors-configuration '{"CORSRules":[{"AllowedOrigins":["http://localhost:3001","http://localhost:3002"],"AllowedMethods":["PUT","GET","HEAD"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"]}]}'
+  --cors-configuration '{"CORSRules":[{"AllowedOrigins":["http://*:3001","http://*:3002"],"AllowedMethods":["PUT","GET","HEAD"],"AllowedHeaders":["*"],"ExposeHeaders":["ETag"]}]}'

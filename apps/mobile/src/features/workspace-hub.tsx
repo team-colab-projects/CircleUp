@@ -1,3 +1,6 @@
+import { randomUUID } from 'expo-crypto';
+import { CacheProvider, GroupPrefetch } from '@circleup/circles';
+import { mobileCircleStorage } from './circle-cache';
 import { Linking } from 'react-native';
 import { groupInviteToken } from '@circleup/circles';
 import Feather from '@expo/vector-icons/Feather';
@@ -28,6 +31,7 @@ import {
   type GroupCustomization,
   type ProfileCustomization,
 } from './customization-store';
+import { deleteMobileSharedIcon, mobileAvatarUrl, uploadMobileSharedIcon } from './avatar-upload';
 import { ConnectError } from '@connectrpc/connect';
 import { CircleChat } from './groups/circle-chat';
 import { GroupsScreen } from './groups/groups-screen';
@@ -50,7 +54,8 @@ import { NotificationsScreen, type MobileTab } from './notifications/notificatio
 import { GuardianScreen } from './guardian/guardian-screen';
 import { AccountDetails } from './users/account-details';
 import { useEffectiveConfig } from './rules/config-polling';
-import { callsClient, groupsClient, identityClient, notificationsClient } from './auth/grpc';
+import { useMobilePush } from './notifications/mobile-push';
+import { callsClient, groupsClient, identityClient, notificationsClient, transport } from './auth/grpc';
 import { mobileColors, sharedStyles } from './mobile-styles';
 import { DiscordAvatar, DiscordIconButton } from '../components/discord-ui';
 import type { GroupSummary } from '@circleup/generated/web/groups/v1/groups_pb';
@@ -114,6 +119,12 @@ export function WorkspaceHub({
   onSignOut: () => void;
 }) {
   const [tab, setTab] = useState<NavTab>('groups');
+  const [mapTouched, setMapTouched] = useState(false);
+  const mapTouchRef = useRef(false);
+  const handleMapTouch = useCallback((active: boolean) => {
+    mapTouchRef.current = active;
+    setMapTouched(active);
+  }, []);
   const [selectedGroupId, setSelectedGroupId] = useState('');
   const [selectedGroupName, setSelectedGroupName] = useState('');
   const [groups, setGroups] = useState<GroupSummary[]>([]);
@@ -243,7 +254,7 @@ export function WorkspaceHub({
     () =>
       PanResponder.create({
         onMoveShouldSetPanResponder: (_event, gesture) => {
-          if (wide) return false;
+          if (wide || mapTouchRef.current) return false;
           const horiz = Math.abs(gesture.dx) > 16 && Math.abs(gesture.dx) > Math.abs(gesture.dy) * 1.8;
           if (!horiz) return false;
           return drawerOpenRef.current ? gesture.dx < -10 : gesture.x0 < 36 && gesture.dx > 10;
@@ -324,6 +335,11 @@ export function WorkspaceHub({
       .then(me => {
         if (me.userId) setCurrentUserId(me.userId);
         if (me.displayName?.trim()) setUserName(me.displayName.trim());
+        setProfileCustom(prev => ({
+          ...prev,
+          avatarUri: mobileAvatarUrl(me.avatarKey),
+          avatarColor: me.avatarColor || prev.avatarColor,
+        }));
       })
       .catch(() => undefined);
     void loadSocial(controller.signal);
@@ -342,6 +358,23 @@ export function WorkspaceHub({
     },
     [setDrawer],
   );
+
+  useMobilePush(currentUserId, accessToken, setUnreadCount, route => {
+    if (route?.kind === 'direct') {
+      const friend = social.friends.find(item => item.userId === route.peerId);
+      openDm(route.peerId, friend?.displayName || 'Direct message');
+    } else if (route?.kind === 'group') {
+      selectGroup(route.groupId, groups.find(group => group.groupId === route.groupId)?.name || 'Group chat');
+      setMenuScope('group');
+      setTab('chat');
+      setDrawer(false);
+    } else {
+      setTab('notifications');
+      setDrawer(false);
+    }
+  }, route => !drawerOpen && (route?.kind === 'direct'
+    ? tab === 'dm' && activeDm?.peerId === route.peerId
+    : route?.kind === 'group' && tab === 'chat' && selectedGroupId === route.groupId));
 
   async function submitFriendByEmail() {
     const email = friendEmail.trim();
@@ -407,18 +440,29 @@ export function WorkspaceHub({
   );
   useEffect(() => {
     if (!currentUserId) return;
-    void loadProfileCustomization(currentUserId).then(setProfileCustom);
+    void loadProfileCustomization(currentUserId).then(local => {
+      setProfileCustom(prev => ({
+        ...local,
+        avatarUri: prev.avatarUri,
+        avatarColor: prev.avatarColor || local.avatarColor,
+      }));
+    });
   }, [currentUserId]);
 
   useEffect(() => {
     if (!groups.length) return;
     let active = true;
     void Promise.all(
-      groups.map(async g => [g.groupId, await loadGroupCustomization(g.groupId)] as const),
+      groups.map(async g => [g.groupId, await loadGroupCustomization(g.groupId), g] as const),
     ).then(entries => {
       if (!active) return;
       const map: Record<string, GroupCustomization> = {};
-      for (const [id, data] of entries) map[id] = data;
+      for (const [id, data, g] of entries) {
+        map[id] = {
+          iconUri: mobileAvatarUrl(g.iconKey),
+          iconColor: g.iconColor || data.iconColor,
+        };
+      }
       setGroupCustomMap(map);
     });
     return () => {
@@ -428,19 +472,29 @@ export function WorkspaceHub({
 
   async function pickGroupIcon() {
     if (!selectedGroupId) return;
-    const picked = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ['images'],
-      allowsEditing: true,
-      aspect: [1, 1],
-      quality: 0.85,
-    });
-    if (picked.canceled || !picked.assets[0]) return;
-    const next: GroupCustomization = {
-      ...(groupCustomMap[selectedGroupId] ?? {}),
-      iconUri: picked.assets[0].uri,
-    };
-    setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
-    await saveGroupCustomization(selectedGroupId, next);
+    try {
+      const picked = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        allowsEditing: true,
+        aspect: [1, 1],
+        quality: 0.7,
+      });
+      if (picked.canceled || !picked.assets[0]) return;
+      const asset = picked.assets[0];
+      const iconKey = await uploadMobileSharedIcon(asset.uri, accessToken, {
+        groupId: selectedGroupId,
+        mimeType: asset.mimeType,
+      });
+      const next: GroupCustomization = {
+        ...(groupCustomMap[selectedGroupId] ?? {}),
+        iconUri: mobileAvatarUrl(iconKey),
+      };
+      setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
+      setGroups(prev => prev.map(g => (g.groupId === selectedGroupId ? { ...g, iconKey } : g)));
+      await saveGroupCustomization(selectedGroupId, next);
+    } catch (reason) {
+      setFriendError(reason instanceof Error ? reason.message : 'Could not upload group icon.');
+    }
   }
 
   async function setGroupIconColor(hex: string) {
@@ -451,16 +505,31 @@ export function WorkspaceHub({
     };
     setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
     await saveGroupCustomization(selectedGroupId, next);
+    try {
+      await groupsClient.updateGroupAppearance(
+        { groupId: selectedGroupId, iconColor: hex },
+        { headers: { Authorization: `Bearer ${accessToken}` } },
+      );
+      setGroups(prev => prev.map(g => (g.groupId === selectedGroupId ? { ...g, iconColor: hex } : g)));
+    } catch {
+      // Keep local preview if offline.
+    }
   }
 
   async function clearGroupIcon() {
     if (!selectedGroupId) return;
-    const next: GroupCustomization = {
-      ...(groupCustomMap[selectedGroupId] ?? {}),
-      iconUri: undefined,
-    };
-    setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
-    await saveGroupCustomization(selectedGroupId, next);
+    try {
+      await deleteMobileSharedIcon(accessToken, selectedGroupId);
+      const next: GroupCustomization = {
+        ...(groupCustomMap[selectedGroupId] ?? {}),
+        iconUri: undefined,
+      };
+      setGroupCustomMap(prev => ({ ...prev, [selectedGroupId]: next }));
+      setGroups(prev => prev.map(g => (g.groupId === selectedGroupId ? { ...g, iconKey: '' } : g)));
+      await saveGroupCustomization(selectedGroupId, next);
+    } catch (reason) {
+      setFriendError(reason instanceof Error ? reason.message : 'Could not remove group icon.');
+    }
   }
 
   const showingHome = menuScope === 'home' || !selectedGroupId;
@@ -801,7 +870,7 @@ export function WorkspaceHub({
                     </Text>
                     {social.incoming.map(req => (
                       <View key={req.friendshipId} style={hubStyles.requestRow}>
-                        <DiscordAvatar name={req.displayName} size={34} />
+                        <DiscordAvatar name={req.displayName} size={34} imageUri={mobileAvatarUrl(req.avatarKey)} color={req.avatarColor || undefined} />
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text numberOfLines={1} style={hubStyles.circleRowName}>
                             {req.displayName}
@@ -832,7 +901,7 @@ export function WorkspaceHub({
                     ))}
                     {social.outgoing.map(req => (
                       <View key={req.friendshipId} style={hubStyles.requestRow}>
-                        <DiscordAvatar name={req.displayName} size={34} />
+                        <DiscordAvatar name={req.displayName} size={34} imageUri={mobileAvatarUrl(req.avatarKey)} color={req.avatarColor || undefined} />
                         <View style={{ flex: 1, minWidth: 0 }}>
                           <Text numberOfLines={1} style={hubStyles.circleRowName}>
                             {req.displayName}
@@ -880,6 +949,8 @@ export function WorkspaceHub({
                       <DiscordAvatar
                         name={f.displayName}
                         size={36}
+                        imageUri={mobileAvatarUrl(f.avatarKey)}
+                        color={f.avatarColor || undefined}
                         selected={selected}
                         online
                         dotBorderColor={mobileColors.surface}
@@ -1183,6 +1254,7 @@ export function WorkspaceHub({
         />
       ) : tab === 'calls' ? null : (
         <ScrollView
+          scrollEnabled={tab !== 'location' || !mapTouched}
           key={tab + (tab === 'groups' ? '' : selectedGroupId)}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={hubStyles.content}
@@ -1216,6 +1288,7 @@ export function WorkspaceHub({
               }} />
           ) : tab === 'location' ? (
             <LocationScreen
+              onMapTouch={handleMapTouch}
               accessToken={accessToken}
               groupId={selectedGroupId}
               groupName={selectedGroupName}
@@ -1268,6 +1341,8 @@ export function WorkspaceHub({
   );
 
   return (
+    <CacheProvider user={currentUserId} storage={mobileCircleStorage}>
+    <GroupPrefetch groupId={selectedGroupId} transport={transport} uuid={randomUUID} token={accessToken} />
     <View style={[hubStyles.root, wide && hubStyles.rootWide]} {...swipe.panHandlers}>
       <IncomingCallModal
         call={directCall || callActive ? undefined : incomingCall}
@@ -1433,6 +1508,7 @@ export function WorkspaceHub({
         </View>
       )}
     </View>
+    </CacheProvider>
   );
 }
 

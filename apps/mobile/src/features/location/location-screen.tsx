@@ -41,24 +41,31 @@ export function LocationScreen({
   groupId,
   groupName,
   featureEnabled = true,
+  onMapTouch,
   maxSharingSeconds = 86_400,
 }: {
   accessToken: string;
   groupId: string;
   groupName: string;
   featureEnabled?: boolean;
+  onMapTouch: (active: boolean) => void;
   maxSharingSeconds?: number;
 }) {
   const [locations, setLocations] = useState<VisibleLocation[]>([]);
   const [pins, setPins] = useState<MapPin[]>([]);
   const [activeSession, setActiveSession] = useState<SharingSession>();
   const [durationSeconds, setDurationSeconds] = useState(3600);
-  const [pinLat, setPinLat] = useState('13.0827');
-  const [pinLng, setPinLng] = useState('80.2707');
+  const [pinLat, setPinLat] = useState('');
+  const [pinLng, setPinLng] = useState('');
+  const [locating, setLocating] = useState(false);
+  const [gpsError, setGpsError] = useState('');
+  const gpsRequest = useRef(0);
+  const activeSessionId = activeSession?.sessionId;
   const [fitAllSignal, setFitAllSignal] = useState(0);
   const [focusTarget, setFocusTarget] = useState<OsmTileFocusTarget>();
   const [bgNote, setBgNote] = useState(() => getBackgroundLocationAvailability().note);
   const [pending, setPending] = useState(false);
+  const canDrop = Boolean(groupId && featureEnabled && !pending && !locating && pinLat.trim() && pinLng.trim());
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const lastWatchPushRef = useRef(0);
@@ -90,7 +97,7 @@ export function LocationScreen({
 
   // Foreground GPS watch via expo-location while sharing is active.
   useEffect(() => {
-    if (!activeSession) return;
+    if (!activeSessionId) return;
     let cancelled = false;
     let subscription: Location.LocationSubscription | undefined;
 
@@ -99,7 +106,7 @@ export function LocationScreen({
         const perm = await Location.requestForegroundPermissionsAsync();
         if (perm.status !== 'granted' || cancelled) return;
         const headers = { Authorization: `Bearer ${accessToken}` };
-        const sessionId = activeSession.sessionId;
+        const sessionId = activeSessionId;
         subscription = await Location.watchPositionAsync(
           {
             accuracy: Location.Accuracy.Balanced,
@@ -107,11 +114,10 @@ export function LocationScreen({
             distanceInterval: 20,
           },
           position => {
+            if (cancelled) return;
             const now = Date.now();
             if (now - lastWatchPushRef.current < 8_000) return;
             lastWatchPushRef.current = now;
-            setPinLat(position.coords.latitude.toFixed(5));
-            setPinLng(position.coords.longitude.toFixed(5));
             void locationClient
               .updateLocation(
                 {
@@ -127,6 +133,7 @@ export function LocationScreen({
               });
           },
         );
+        if (cancelled) subscription.remove();
       } catch {
         // Permission denied or GPS unavailable; manual coordinate entry remains usable.
       }
@@ -136,9 +143,45 @@ export function LocationScreen({
       cancelled = true;
       subscription?.remove();
     };
-  }, [accessToken, activeSession, loadState]);
+  }, [accessToken, activeSessionId, loadState]);
 
-  async function handleUseCurrentGps(pushToActiveSession: boolean) {
+  // A private draft only. Dropping the pin is a separate, explicit action.
+  const locatePin = useCallback(async (automatic: boolean) => {
+    const request = ++gpsRequest.current;
+    setLocating(true);
+    setGpsError('');
+    try {
+      const permission = await Location.requestForegroundPermissionsAsync();
+      if (request !== gpsRequest.current) return;
+      if (!permission.granted) {
+        setGpsError('Location permission denied. Enter coordinates manually or enable location in Settings.');
+        return;
+      }
+      const { coords } = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      if (request !== gpsRequest.current) return;
+      setPinLat(coords.latitude.toFixed(6));
+      setPinLng(coords.longitude.toFixed(6));
+      setFocusTarget({ latitude: coords.latitude, longitude: coords.longitude, automatic });
+    } catch {
+      if (request === gpsRequest.current) setGpsError('Location unavailable. Retry GPS or enter coordinates manually.');
+    } finally {
+      if (request === gpsRequest.current) setLocating(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (groupId && featureEnabled) void locatePin(true);
+    return () => { gpsRequest.current++; };
+  }, [groupId, featureEnabled, locatePin]);
+
+  function editPin(setValue: (value: string) => void, value: string) {
+    gpsRequest.current++;
+    setLocating(false);
+    setGpsError('');
+    setValue(value);
+  }
+
+  async function sendGpsUpdate() {
     setError('');
     try {
       const perm = await Location.requestForegroundPermissionsAsync();
@@ -151,17 +194,13 @@ export function LocationScreen({
       });
       const lat = position.coords.latitude;
       const lng = position.coords.longitude;
-      setPinLat(lat.toFixed(5));
-      setPinLng(lng.toFixed(5));
-      if (pushToActiveSession && activeSession) {
+      if (activeSession) {
         await locationClient.updateLocation(
           { sessionId: activeSession.sessionId, latitude: lat, longitude: lng },
           { headers: authHeaders },
         );
         setNotice('Live GPS position updated.');
         await loadState();
-      } else {
-        setNotice('Pin coordinates filled from device GPS.');
       }
     } catch {
       setError('Unable to read device GPS. Enter coordinates manually below.');
@@ -223,7 +262,7 @@ export function LocationScreen({
     if (!groupId || pending || !featureEnabled) return;
     const latitude = Number(pinLat);
     const longitude = Number(pinLng);
-    if (!pinLat.trim() || !pinLng.trim() || !Number.isFinite(latitude) || !Number.isFinite(longitude)) {
+    if (!canDrop || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90 || Math.abs(longitude) > 180) {
       setError('Enter valid coordinates or use GPS.');
       return;
     }
@@ -323,7 +362,7 @@ export function LocationScreen({
               accessibilityRole="button"
               style={[styles.secondaryButton, { flex: 1 }]}
               disabled={pending}
-              onPress={() => void handleUseCurrentGps(true)}
+              onPress={() => void sendGpsUpdate()}
             >
               <Text style={styles.secondaryButtonText}>Send GPS update</Text>
             </Pressable>
@@ -347,6 +386,7 @@ export function LocationScreen({
           </View>
         </View>
         <OsmTileMap
+          onMapTouch={onMapTouch}
           markers={markers}
           fitAllSignal={fitAllSignal}
           focusTarget={focusTarget}
@@ -386,31 +426,33 @@ export function LocationScreen({
       <View style={styles.card}>
         <View style={styles.rowBetween}>
           <Text style={styles.cardTitle}>Drop expiring map pin</Text>
-          <Pressable accessibilityRole="button" style={styles.secondaryButton} onPress={() => void handleUseCurrentGps(false)}>
-            <Text style={styles.secondaryButtonText}>Use GPS</Text>
+          <Pressable accessibilityRole="button" style={styles.secondaryButton} disabled={locating || !featureEnabled || !groupId} onPress={() => void locatePin(false)}>
+            <Text style={styles.secondaryButtonText}>{locating ? 'Locating…' : 'Use GPS'}</Text>
           </Pressable>
         </View>
+        {gpsError ? <Text accessibilityRole="alert" style={styles.errorText}>{gpsError}</Text> : null}
         <View style={styles.row}>
           <TextInput
-            accessibilityLabel="Latitude"
+            accessibilityLabel="Latitude" placeholder="Latitude"
             style={[styles.input, { flex: 1 }]}
             value={pinLat}
-            onChangeText={setPinLat}
+            onChangeText={value => editPin(setPinLat, value)}
             keyboardType="numeric"
           />
           <TextInput
             accessibilityLabel="Longitude"
             style={[styles.input, { flex: 1 }]}
             value={pinLng}
-            onChangeText={setPinLng}
+            placeholder="Longitude"
+            onChangeText={value => editPin(setPinLng, value)}
             keyboardType="numeric"
           />
         </View>
         <Pressable
           accessibilityRole="button"
-          disabled={pending || !groupId || !featureEnabled}
+          disabled={!canDrop}
           onPress={() => void handleCreatePin()}
-          style={[styles.button, (pending || !groupId || !featureEnabled) && styles.buttonDisabled]}
+          style={[styles.button, !canDrop && styles.buttonDisabled]}
         >
           <Text style={styles.buttonText}>Drop pin (1h)</Text>
         </Pressable>

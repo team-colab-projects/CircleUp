@@ -20,23 +20,30 @@ function toTimestamp(ms: number): { seconds: bigint; nanos: number } {
   };
 }
 
-function getBrowserPosition(): Promise<GeolocationPosition> {
+function getBrowserPosition({ preferHighAccuracy = false }: { preferHighAccuracy?: boolean } = {}): Promise<GeolocationPosition> {
   return new Promise((resolve, reject) => {
     if (typeof navigator === 'undefined' || !navigator.geolocation) {
       reject(new Error('Geolocation is not supported in this browser.'));
       return;
     }
+    const primary: PositionOptions = preferHighAccuracy
+      ? { enableHighAccuracy: true, timeout: 6_000, maximumAge: 15_000 }
+      : { enableHighAccuracy: false, timeout: 4_000, maximumAge: 60_000 };
+    const fallback: PositionOptions = preferHighAccuracy
+      ? { enableHighAccuracy: false, timeout: 6_000, maximumAge: 60_000 }
+      : { enableHighAccuracy: true, timeout: 8_000, maximumAge: 30_000 };
+
     navigator.geolocation.getCurrentPosition(
       resolve,
-      () => {
-        // Retry with lower accuracy if high-accuracy GPS times out indoors.
-        navigator.geolocation.getCurrentPosition(resolve, reject, {
-          enableHighAccuracy: false,
-          timeout: 12_000,
-          maximumAge: 60_000,
-        });
+      error => {
+        // Fail immediately if the user denied location permission.
+        if (error.code === 1) {
+          reject(error);
+          return;
+        }
+        navigator.geolocation.getCurrentPosition(resolve, reject, fallback);
       },
-      { enableHighAccuracy: true, timeout: 8_000, maximumAge: 10_000 },
+      primary,
     );
   });
 }
@@ -80,6 +87,7 @@ export function LocationPanel({
   const [fitAllSignal, setFitAllSignal] = useState(0);
   const [focusTarget, setFocusTarget] = useState<OsmMapFocusTarget>();
   const [pending, setPending] = useState(false);
+  const [locating, setLocating] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const lastWatchPushRef = useRef(0);
@@ -178,7 +186,7 @@ export function LocationPanel({
     setPending(true);
     setError('');
     try {
-      const pos = await getBrowserPosition();
+      const pos = await getBrowserPosition({ preferHighAccuracy: true });
       await locationClient.updateLocation({
         sessionId: activeSession.sessionId,
         latitude: pos.coords.latitude,
@@ -200,9 +208,12 @@ export function LocationPanel({
   }
 
   async function handleFillPinFromGps() {
+    if (locating) return;
+    setLocating(true);
     setError('');
+    setNotice('');
     try {
-      const pos = await getBrowserPosition();
+      const pos = await getBrowserPosition({ preferHighAccuracy: false });
       setPinLat(pos.coords.latitude.toFixed(5));
       setPinLng(pos.coords.longitude.toFixed(5));
       setNotice('Pin coordinates filled from device GPS.');
@@ -212,6 +223,8 @@ export function LocationPanel({
           ? `${reason.message} Enter coordinates manually below.`
           : 'Unable to read GPS location.',
       );
+    } finally {
+      setLocating(false);
     }
   }
 
@@ -371,8 +384,8 @@ export function LocationPanel({
           <section className={styles.card}>
             <div className={styles.rowBetween}>
               <h2 className={styles.cardTitle}>Drop expiring map pin</h2>
-              <button type="button" className={styles.secondaryBtn} onClick={() => void handleFillPinFromGps()}>
-                Use GPS
+              <button type="button" className={styles.secondaryBtn} disabled={locating} onClick={() => void handleFillPinFromGps()}>
+                {locating ? 'Locating…' : 'Use GPS'}
               </button>
             </div>
             <form className={styles.form} onSubmit={e => void handleCreatePin(e)}>

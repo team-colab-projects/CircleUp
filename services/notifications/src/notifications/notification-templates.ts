@@ -51,8 +51,14 @@ export const NOTIFICATION_TEMPLATES: Readonly<Record<string, NotificationTemplat
   'call.incoming': {
     key: 'call.incoming',
     category: 'calls',
-    title: 'Incoming group call',
-    body: 'A {{callType}} call is ringing in your group.',
+    title: 'Incoming call',
+    body: 'Open CircleUp to answer.',
+  },
+  'chat.message.saved': {
+    key: 'chat.message.saved',
+    category: 'messages',
+    title: 'New message',
+    body: 'Open CircleUp to read it.',
   },
   'call.started': {
     key: 'call.started',
@@ -104,6 +110,16 @@ export function renderNotificationTemplate(
       ? (rawPayload as Record<string, unknown>)
       : {};
   const template = NOTIFICATION_TEMPLATES[templateKey];
+  if (templateKey === 'chat.message.saved') {
+    const clean = (value: unknown) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+    const sender = clean(payload.senderName);
+    const group = clean(payload.groupName);
+    return {
+      title: [sender, group].filter(Boolean).join(' · ') || template.title,
+      body: clean(payload.preview) || template.body,
+      category: template.category,
+    };
+  }
   if (!template) {
     return {
       title: 'CircleUp notification',

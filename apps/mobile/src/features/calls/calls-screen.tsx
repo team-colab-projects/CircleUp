@@ -36,6 +36,13 @@ import { callsClient, groupsClient } from '../auth/grpc';
 import { avatarColorFor, DiscordAvatar, DiscordIconButton } from '../../components/discord-ui';
 import { mobileColors, sharedStyles as styles } from '../mobile-styles';
 
+function requireConnection(connection?: LiveKitConnection): LiveKitConnection {
+  if (!connection?.serverUrl || !connection.accessToken) {
+    throw new Error('The call server did not return LiveKit connection details.');
+  }
+  return connection;
+}
+
 const audioCapture = { echoCancellation: true, noiseSuppression: true, autoGainControl: true };
 
 function resolveLiveKitUrl(serverUrl?: string): string {
@@ -287,15 +294,13 @@ function LiveKitStageContent({
     </View>
   );
 
-  const statusLabel = ringing
-    ? 'Calling…'
+  const statusLabel = connectionState === ConnectionState.Disconnected
+    ? 'Disconnected'
     : connectionState === ConnectionState.Connecting
       ? 'Connecting…'
       : connectionState === ConnectionState.Reconnecting
         ? 'Reconnecting…'
-        : isGroupVoice
-          ? 'Connected'
-          : timer;
+        : ringing ? 'Calling…' : isGroupVoice ? 'Connected' : timer;
 
   return (
     <View style={cs.stage}>
@@ -448,6 +453,11 @@ export function CallsScreen({
   const authHeaders = { Authorization: `Bearer ${accessToken}` };
 
   const autoStarted = useRef(false);
+  const autoJoined = useRef<string | undefined>(undefined);
+  // LiveKit uses this callback as a connection dependency. Keep it stable across timer ticks.
+  const handleRoomError = useCallback((err: Error) => {
+    setError(err.message || 'Cannot reach the call server. Check your network and retry.');
+  }, []);
   const joiningRef = useRef(false);
   const handledJoinRequestRef = useRef(0);
   useEffect(() => {
@@ -542,7 +552,7 @@ export function CallsScreen({
       }
 
       if (!micOk || (wantVideo && !camOk)) {
-        setError('Microphone permission is blocked. Enable access in device settings and tap Retry mic.');
+        setError(!micOk ? 'Enable microphone access in device settings.' : 'Enable camera access in device settings for video calls.');
         return false;
       }
       return true;
@@ -608,17 +618,21 @@ export function CallsScreen({
         }
       }
 
-      const ringing = res.calls.find(
-        c =>
-          (c.status === CallStatus.PENDING || c.status === CallStatus.ACTIVE) &&
-          c.callId !== activeCallId && !dismissed.includes(c.callId) &&
-          (!currentUserId || c.createdById !== currentUserId),
-      );
+      const ringing = peerId
+        ? res.calls.find(
+            c =>
+              c.status === CallStatus.PENDING &&
+              c.directRecipientId === currentUserId &&
+              c.callId !== activeCallId && !dismissed.includes(c.callId) &&
+              (!currentUserId || c.createdById !== currentUserId),
+          )
+        : undefined;
       if (ringing && onIncomingCall) {
         onIncomingCall({
           callId: ringing.callId,
           groupId: ringing.groupId,
           groupName,
+          peerId,
           callerLabel: memberNames[ringing.createdById] || ringing.createdById.slice(0, 8),
           type: ringing.type,
         });
@@ -654,6 +668,7 @@ export function CallsScreen({
 
         const headers = { Authorization: `Bearer ${accessToken}` };
         const joined = await callsClient.joinCall({ callId }, { headers });
+        const connection = requireConnection(joined.livekit);
         let detailCall: CallSummary | undefined;
         try {
           const detail = await callsClient.getCall({ callId }, { headers });
@@ -672,7 +687,7 @@ export function CallsScreen({
           status: joined.status,
           participants: detailCall?.participants ?? [],
         });
-        setLivekit(joined.livekit);
+        setLivekit(connection);
         setMicEnabled(true);
         setCamEnabled(wantVideo);
         onIncomingCall?.(undefined);
@@ -688,11 +703,15 @@ export function CallsScreen({
   );
 
   useEffect(() => {
-    if (autoJoinCallId) {
-      void joinCallById(autoJoinCallId, autoJoinCallType);
-      onAutoJoinConsumed?.();
+    if (!autoJoinCallId) {
+      autoJoined.current = undefined;
+      return;
     }
-  }, [autoJoinCallId, autoJoinCallType, joinCallById, onAutoJoinConsumed]);
+    if (pending || autoJoined.current === autoJoinCallId || activeCallId === autoJoinCallId) return;
+    autoJoined.current = autoJoinCallId;
+    void joinCallById(autoJoinCallId, autoJoinCallType);
+    onAutoJoinConsumed?.();
+  }, [activeCallId, pending, autoJoinCallId, autoJoinCallType, joinCallById, onAutoJoinConsumed]);
 
   const handleStartCall = useCallback(async (type: CallType, allowMutedOnDeny = false) => {
     if ((!groupId && !peerId) || joiningRef.current || !featureEnabled) return;
@@ -711,27 +730,11 @@ export function CallsScreen({
       }
 
       const headers = { Authorization: 'Bearer ' + accessToken };
-      let callId = '';
-      let joinedLivekit: LiveKitConnection | undefined;
-      let joinedStatus: CallStatus = CallStatus.ACTIVE;
-
-      const startAndJoin = async () => {
-        const started = await callsClient.startCall({ groupId, peerId, type: isGroupVoice ? CallType.AUDIO : type }, { headers });
-        const joined = await callsClient.joinCall({ callId: started.callId }, { headers });
-        callId = started.callId;
-        joinedLivekit = joined.livekit;
-        joinedStatus = joined.status;
-      };
-
-      try {
-        await startAndJoin();
-      } catch (err) {
-        if (isGroupVoice && err instanceof ConnectError) {
-          await startAndJoin();
-        } else {
-          throw err;
-        }
-      }
+      const started = await callsClient.startCall({ groupId, peerId, type: isGroupVoice ? CallType.AUDIO : type }, { headers });
+      const callId = started.callId;
+      const joined = await callsClient.joinCall({ callId }, { headers });
+      const joinedLivekit = requireConnection(joined.livekit);
+      const joinedStatus = joined.status;
 
       let detailCall: CallSummary | undefined;
       try {
@@ -849,13 +852,14 @@ export function CallsScreen({
 
     return (
       <LiveKitRoom
+        key={activeCall.callId}
         serverUrl={serverUrl || undefined}
         token={lkToken || undefined}
         connect={Boolean(serverUrl && lkToken)}
         options={{ audioCaptureDefaults: audioCapture }}
         audio={micEnabled ? audioCapture : false}
         video={camEnabled}
-        onError={err => setError(err.message || 'LiveKit connection error.')}
+        onError={handleRoomError}
         onMediaDeviceFailure={() => setError('Unable to access camera or microphone.')}
       >
         <LiveKitStageContent

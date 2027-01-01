@@ -38,6 +38,7 @@ model Event {
   rsvps EventRSVP[]
   reminders EventReminder[]
   @@index([groupId, startsAt])
+  @@index([groupId, id])
   createdAt DateTime @default(now()) @db.Timestamptz(3)
   updatedAt DateTime @updatedAt @db.Timestamptz(3)
 }

@@ -2,11 +2,12 @@
 
 import { randomUuid } from '../../lib/random-uuid';
 import { MessageActions } from './message-actions';
-import { groupInviteLink, groupInviteToken, previewMessageBody, retainUnchangedMessages } from '@circleup/circles';
+import { groupInviteLink, groupInviteToken, previewMessageBody, useConversation } from '@circleup/circles';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
-import { groupsClient } from '../auth/grpc';
+import { gatewayBaseUrl, groupsClient } from '../auth/grpc';
+import { webAvatarUrl } from '../../lib/avatar-upload';
 import {
   ALLOWED_CHAT_IMAGE_TYPES,
   ChatPhotoAttachment,
@@ -39,10 +40,17 @@ export function DirectChatPanel({
   onMessageSent?: () => void;
   onPressProfile?: (target: { userId: string; displayName: string; isMe: boolean }) => void;
 }) {
-  const [messages, setMessages] = useState<ChatEntry[]>([]);
-  const [more, setMore] = useState(false);
-  const [pages, setPages] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const fetchPage = useCallback(
+    (before: string, signal?: AbortSignal, after?: string) =>
+      groupsClient.listDirectMessages({ peerId, before, after: after ?? '' }, { signal }),
+    [peerId],
+  );
+  const { messages, more, loading, load, loadOlder, patch, problem: loadError } = useConversation(
+    'direct',
+    peerId,
+    fetchPage,
+    { baseUrl: gatewayBaseUrl },
+  );
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [draft, setDraft] = useState('');
@@ -54,51 +62,6 @@ export function DirectChatPanel({
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const retryRef = useRef<{ id: string; body: string; photoId?: string; replyTo?: string } | undefined>(undefined);
 
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        let before = '';
-        let hasMore = false;
-        let all: ChatEntry[] = [];
-        for (let i = 0; i < pages; i += 1) {
-          const res = await groupsClient.listDirectMessages({ peerId, before }, { signal });
-          all = [...res.messages, ...all];
-          hasMore = res.more;
-          if (!hasMore || !res.messages[0]) break;
-          before = res.messages[0].messageId;
-        }
-        if (signal?.aborted) return;
-        setMessages(previous => retainUnchangedMessages(previous, all));
-        setMore(hasMore);
-        setError('');
-      } catch (reason) {
-        if (!signal?.aborted) {
-          setError(ConnectError.from(reason).rawMessage || 'Unable to load direct messages.');
-        }
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [peerId, pages],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      await load(controller.signal);
-      if (!controller.signal.aborted) {
-        timer = setTimeout(() => void tick(), 3000);
-      }
-    };
-    void tick();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [load]);
-
   useEffect(() => {
     if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
   }, [messages.length]);
@@ -108,6 +71,13 @@ export function DirectChatPanel({
       if (attachment) URL.revokeObjectURL(attachment.previewUrl);
     };
   }, [attachment]);
+
+  useEffect(() => {
+    const node = composerRef.current;
+    if (!node) return;
+    node.style.height = 'auto';
+    node.style.height = `${node.scrollHeight}px`;
+  }, [draft, attachment]);
 
   function clearAttachment() {
     setAttachment(prev => {
@@ -170,7 +140,7 @@ export function DirectChatPanel({
     try {
       await groupsClient.deleteDirectMessage({ peerId, messageId });
       if (target?.message.messageId === messageId) cancelAction();
-      await load();
+      patch(rows => rows.filter(row => row.messageId !== messageId));
       onMessageSent?.();
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage || 'Unable to delete message.');
@@ -190,7 +160,7 @@ export function DirectChatPanel({
         await groupsClient.editDirectMessage({ peerId, messageId: target.message.messageId, body: rawDraft });
         setTarget(undefined);
         setDraft('');
-        await load();
+        patch(rows => rows.map(row => row.messageId === target.message.messageId ? { ...row, body: rawDraft, edited: true } : row));
         onMessageSent?.();
         return;
       }
@@ -209,18 +179,19 @@ export function DirectChatPanel({
       if (!retryRef.current || retryRef.current.replyTo !== replyTo || retryRef.current.body !== body || retryRef.current.photoId !== photoId) {
         retryRef.current = { id: randomUuid(), body, photoId, replyTo };
       }
-      await groupsClient.sendDirectMessage({
+      const sent = await groupsClient.sendDirectMessage({
         peerId,
         messageId: retryRef.current.id,
         body,
         photoId,
         replyTo,
       });
+      patch(rows => rows.some(row => row.messageId === sent.messageId) ? rows : [...rows, { $typeName: "groups.v1.ChatEntry", messageId: sent.messageId, author: "You", authorId: "", body, createdAt: new Date().toISOString(), edited: false, mine: true, canDelete: true, replyTo: replyTo ?? "", quote: target?.message.body.slice(0, 120) ?? "", photoId, avatarKey: "", avatarColor: "" }]);
       retryRef.current = undefined;
       setTarget(undefined);
       setDraft('');
       clearAttachment();
-      await load();
+      void load();
       onMessageSent?.();
     } catch (reason) {
       setError(
@@ -246,8 +217,7 @@ export function DirectChatPanel({
             type="button"
             disabled={loading}
             onClick={() => {
-              setLoading(true);
-              setPages(n => n + 1);
+              void loadOlder();
             }}
           >
             {loading ? 'Loading earlier messages…' : 'Load earlier messages'}
@@ -268,6 +238,7 @@ export function DirectChatPanel({
             !oldDate || Number.isNaN(oldDate.valueOf()) || curDate.toDateString() !== oldDate.toDateString();
           const burst =
             !showDay &&
+            !m.replyTo &&
             Boolean(older) &&
             older!.authorId === m.authorId &&
             curDate.getTime() - oldDate!.getTime() < 5 * 60_000;
@@ -281,8 +252,7 @@ export function DirectChatPanel({
                 </div>
               )}
               <MessageActions
-                className={chatStyles.message}
-                style={burst ? { paddingTop: 2, paddingBottom: 2 } : undefined}
+                className={`${chatStyles.message} ${burst ? chatStyles.burst : ''}`}
                 disabled={busy}
                 onReply={() => beginAction('reply', m)}
                 onEdit={m.mine ? () => beginAction('edit', m) : undefined}
@@ -291,12 +261,18 @@ export function DirectChatPanel({
                 } : undefined}
               >
                 {burst ? (
-                  <div />
+                  <time className={chatStyles.gutterTime} dateTime={m.createdAt}>
+                    {curDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
+                  </time>
                 ) : (
                   <button
                     type="button"
                     className={chatStyles.avatar}
-                    style={{ border: 0, cursor: onPressProfile ? 'pointer' : 'default' }}
+                    style={{
+                      border: 0,
+                      cursor: onPressProfile ? 'pointer' : 'default',
+                      ...(m.avatarColor ? { background: m.avatarColor } : {}),
+                    }}
                     aria-label={onPressProfile ? `View ${m.author}'s profile` : undefined}
                     onClick={
                       onPressProfile
@@ -304,7 +280,11 @@ export function DirectChatPanel({
                         : undefined
                     }
                   >
-                    {getInitials(m.author)}
+                    {webAvatarUrl(m.avatarKey) ? (
+                      <img src={webAvatarUrl(m.avatarKey)} alt="" />
+                    ) : (
+                      getInitials(m.author)
+                    )}
                   </button>
                 )}
                 <div>
@@ -321,11 +301,6 @@ export function DirectChatPanel({
                       >
                         {m.author}
                       </button>
-                      {m.mine && (
-                        <span className={`${socialStyles.chip} ${socialStyles.chipAccent}`}>
-                          You
-                        </span>
-                      )}
                       <time dateTime={m.createdAt}>
                         {curDate.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}
                       </time>
@@ -428,8 +403,17 @@ export function DirectChatPanel({
               }
             }}
           />
-          <button type="submit" disabled={!canSend} className={chatStyles.sendBtn}>
-            {uploading ? 'Sending…' : 'Send'}
+          <button
+            type="submit"
+            disabled={!canSend}
+            className={chatStyles.sendBtn}
+            aria-label="Send"
+            title={uploading ? 'Sending…' : 'Send'}
+          >
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none"
+              stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <path d="m4 4 16 8-16 8 3-8-3-8Zm3 8h13" />
+            </svg>
           </button>
         </form>
       </div>

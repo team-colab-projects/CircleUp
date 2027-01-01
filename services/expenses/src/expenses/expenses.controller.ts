@@ -86,7 +86,7 @@ export class ExpensesController {
         tx.expenseSettlement.findMany({where:{...where,confirmedAt:null,OR:[{recipientId:viewer},{payerId:viewer}]},orderBy:{createdAt:'desc'}}),
         tx.expense.findMany({ where:{...active,...(cursor ? {OR:[{createdAt:{lt:cursor.createdAt}},{createdAt:cursor.createdAt,id:{lt:cursor.id}}]} : {})}, orderBy:[{createdAt:'desc'},{id:'desc'}],take:26,select:{id:true,description:true,payerId:true,amountMinor:true,createdAt:true} }),
       ]);
-    },{isolationLevel:'RepeatableRead'});
+    },{isolationLevel:'RepeatableRead',maxWait:10_000,timeout:15_000});
     const net=new Map<string,bigint>();
     const add=(id:string,n:bigint)=>net.set(id,(net.get(id)??0n)+n);
     for(const e of payers) add(e.payerId,e._sum.amountMinor??0n);

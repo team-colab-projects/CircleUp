@@ -40,6 +40,25 @@ export class AuthService implements OnModuleDestroy {
 
   async register(input: Record<string, unknown>, requestId?: UUID) {
     const registration = parseRegistration(input);
+
+    const region = await this.db.region.findUnique({
+      where: { id: registration.regionId },
+      select: { id: true, active: true },
+    });
+    if (!region || !region.active) {
+      invalid('Selected registration region is unavailable.');
+    }
+
+    if (registration.organizationId) {
+      const organization = await this.db.organization.findUnique({
+        where: { id: registration.organizationId },
+        select: { id: true, regionId: true, active: true },
+      });
+      if (!organization || !organization.active || organization.regionId.toLowerCase() !== registration.regionId) {
+        invalid('Invalid organization ID.');
+      }
+    }
+
     const candidates = await this.db.ruleValue.findMany({ where: { definition: { key: 'registration.minAge' }, OR: [
       { scope: 'GLOBAL', scopeKey: 'global' },
       { scope: 'REGION', scopeKey: registration.regionId },
@@ -48,7 +67,6 @@ export class AuthService implements OnModuleDestroy {
     let minimumAge = defaultMinimumAge;
     const globalRule = candidates.find(row => row.scope === 'GLOBAL');
     if (globalRule) minimumAge = validateAgeRule(globalRule.value);
-    // Registration scope is caller supplied until a trusted directory exists.
     // Scoped rules can tighten the global requirement but cannot lower it.
     for (const rule of candidates) minimumAge = Math.max(minimumAge, validateAgeRule(rule.value));
     const today = new Date();

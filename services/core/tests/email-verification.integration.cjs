@@ -10,12 +10,18 @@ require('../node_modules/dotenv').config({ path: resolve(__dirname, '../.env') }
 const root = resolve(__dirname, '../../..');
 const db = new PrismaClient();
 const email = `verify-${randomUUID()}@example.invalid`;
+const regionId = randomUUID();
+const regionCode = `TEST_${randomUUID().replace(/-/g, '').slice(0, 12).toUpperCase()}`;
+let createdRegion = false;
 const fullFlow = process.argv.includes('--full-flow');
 const password = 'integration fixture password';
 const children = [];
 const logs = [];
 const messages = [];
+const sockets = new Set();
 const smtp = createServer(socket => {
+  sockets.add(socket);
+  socket.on('close', () => sockets.delete(socket));
   let buffer = '', data = null;
   socket.write('220 localhost ESMTP\r\n');
   socket.on('data', chunk => {
@@ -42,12 +48,16 @@ async function run() {
   await new Promise((resolve,reject)=>{ smtp.once('error',reject); smtp.listen(0,'127.0.0.1',resolve); });
   let user;
   if (!fullFlow) user=await db.user.create({data:{email,passwordHash:'integration-fixture',dateOfBirth:new Date('1990-01-01'),status:'PENDING'}});
+  else {
+    await db.region.create({data:{id:regionId,code:regionCode,name:'Email verification integration region',active:true}});
+    createdRegion = true;
+  }
   start('services/notifications',{GRPC_ADDRESS:'127.0.0.1:55053',SMTP_HOST:'127.0.0.1',SMTP_PORT:String(smtp.address().port),SMTP_FROM:'verify@example.invalid',SMTP_SECURE:'false',SMTP_REQUIRE_TLS:'false'});
   start('services/core',{GRPC_ADDRESS:'127.0.0.1:55051',NOTIFICATIONS_GRPC_ADDRESS:'127.0.0.1:55053',EMAIL_VERIFICATION_URL:'http://localhost:3001/verify-email',JWT_SECRET:randomUUID()+randomUUID()});
   start('apps/gateway',{PORT:'53000',GATEWAY_GRPC_PORT:'55050',CORE_GRPC_ADDRESS:'127.0.0.1:55051'});
   await ready();
   if (fullFlow) {
-    const registration=await post('register',{email,password,dateOfBirth:'1990-01-01',regionId:'00000000-0000-4000-8000-000000000001',displayName:'Authentication integration fixture'});
+    const registration=await post('register',{email,password,dateOfBirth:'1990-01-01',regionId,displayName:'Authentication integration fixture'});
     assert.equal(registration.status,0,JSON.stringify(registration.body));
     assert.equal(registration.body.accountStatus,'PENDING');
     assert.equal(messages.length,1,'Registration should send the first verification email');
@@ -79,8 +89,24 @@ async function run() {
   console.log('Email verification integration passed (SMTP delivery, hashed token, cooldown, activation, single use).');
 }
 run().catch(error=>{console.error(error);console.error(logs.join(''));process.exitCode=1;}).finally(async()=>{
-  for(const child of children) child.kill();
-  smtp.close();
-  await db.user.deleteMany({where:{email}});
-  await db.$disconnect();
+  const cleanupErrors=[];
+  for(const child of children){
+    try{child.kill();}catch(err){cleanupErrors.push(err);}
+  }
+  for(const socket of sockets){
+    try{socket.destroy();}catch(err){cleanupErrors.push(err);}
+  }
+  try{
+    if(smtp.listening) await new Promise(resolve=>smtp.close(err=>{if(err) cleanupErrors.push(err);resolve();}));
+  }catch(err){cleanupErrors.push(err);}
+  try{
+    try{await db.user.deleteMany({where:{email}});}catch(err){cleanupErrors.push(err);}
+    try{if(createdRegion) await db.region.deleteMany({where:{id:regionId}});}catch(err){cleanupErrors.push(err);}
+  }finally{
+    try{await db.$disconnect();}catch(err){cleanupErrors.push(err);}
+  }
+  if(cleanupErrors.length>0){
+    for(const err of cleanupErrors) console.error('Cleanup error:',err);
+    process.exitCode=1;
+  }
 });

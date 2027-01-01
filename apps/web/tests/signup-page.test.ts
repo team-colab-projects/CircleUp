@@ -1,10 +1,15 @@
 import assert from 'node:assert/strict';
-import { register } from 'node:module';
+import { createRequire, register } from 'node:module';
 import { test } from 'node:test';
 import React from 'react';
 
 (globalThis as { React?: typeof React }).React = React;
 
+// Stub CSS module imports across both CJS (apps/web without "type":"module") and ESM loaders.
+const req = createRequire(import.meta.url);
+req.extensions['.css'] = module => {
+  module.exports = {};
+};
 const cssStubLoader = `export function load(url, context, nextLoad) {
   if (url.endsWith('.css')) {
     return { format: 'module', shortCircuit: true, source: 'export default {};' };

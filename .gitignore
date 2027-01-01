@@ -5,7 +5,8 @@ dist/
 apps/mobile/android/
 .turbo/
 .env
-.env.local
+.env.*
+!.env.example
 *.tsbuildinfo
 services/*/generated/prisma/
 .venv/

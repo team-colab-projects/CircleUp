@@ -375,7 +375,10 @@ test('endCall denies non-host member and allows host with room deletion', async 
       findUnique: async () => call,
       updateMany: async () => ({ count: 1 }),
     },
-    callParticipant: { updateMany: async () => ({ count: 2 }) },
+    callParticipant: {
+      updateMany: async () => ({ count: 2 }),
+      count: async () => 2,
+    },
   } as unknown as PrismaClient;
 
   const denied = createFakeEvents();

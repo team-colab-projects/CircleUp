@@ -1,33 +1,64 @@
-services:
+﻿services:
+  # ================================================
+  # INFRASTRUCTURE
+  # ================================================
+
   postgres:
     image: postgis/postgis:16-3.5
     environment:
       POSTGRES_USER: circleup_root
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-circleup_dev}
       POSTGRES_DB: postgres
-    ports: ["127.0.0.1:5432:5432"]
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/10-services.sql:ro
-    networks: [private]
+    networks:
+      - private
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U circleup_root -d postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U circleup_root -d postgres"]
       interval: 5s
       timeout: 5s
       retries: 20
+    restart: unless-stopped
+
   redis:
     image: redis:7.4-alpine
-    ports: ["127.0.0.1:6379:6379"]
-    volumes: ["redis_data:/data"]
-    networks: [private]
+    ports:
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   livekit:
     image: livekit/livekit-server:v1.8.4
-    command: ["--dev", "--bind", "0.0.0.0", "--node-ip", "${LIVEKIT_NODE_IP:-192.168.1.8}"]
+    command:
+      - "--dev"
+      - "--bind"
+      - "0.0.0.0"
+      - "--node-ip"
+      - "${LIVEKIT_NODE_IP:-192.168.1.8}"
     ports:
       - "7880:7880"
       - "7881:7881"
       - "7882:7882/udp"
-    networks: [private]
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:7880/ >/dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
   floci:
     image: floci/floci:latest-compat
     environment:
@@ -44,16 +75,427 @@ services:
     volumes:
       - floci_data:/app/data
       - ./infra/floci/init/ready.d:/etc/floci/init/ready.d:ro
-    networks: [private]
+    networks:
+      - private
     healthcheck:
-      test: ["CMD-SHELL", "curl -sf http://localhost:4566/_floci/health || exit 1"]
+      test: ["CMD-SHELL", "curl -sf http://127.0.0.1:4566/_floci/health || exit 1"]
       interval: 5s
-      timeout: 5s
+      timeout: 10s
       retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  # ================================================
+  # CORE
+  # ================================================
+
+  core:
+    build:
+      context: .
+      dockerfile: services/core/Dockerfile
+    image: circleup-core:local
+    environment:
+      NODE_ENV: production
+      GRPC_ADDRESS: "0.0.0.0:50051"
+      DATABASE_URL: "postgresql://core_app:core_dev@postgres:5432/core_db?schema=public"
+      REDIS_URL: "redis://redis:6379"
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET before starting Core}
+      JWT_ISSUER: circleup-core
+      JWT_AUDIENCE: circleup-api
+      NOTIFICATIONS_GRPC_ADDRESS: "notifications:50053"
+      EMAIL_VERIFICATION_URL: "http://localhost:3001/verify-email"
+    ports:
+      - "127.0.0.1:50051:50051"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(50051,'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)})"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  # ================================================
+  # NOTIFICATIONS
+  # ================================================
+
+  notifications:
+    build:
+      context: .
+      dockerfile: services/notifications/Dockerfile
+    image: circleup-notifications:local
+    environment:
+      NODE_ENV: production
+      GRPC_ADDRESS: "0.0.0.0:50053"
+      DATABASE_URL: "postgresql://notifications_app:notifications_dev@postgres:5432/notifications_db?schema=public"
+      REDIS_URL: "redis://redis:6379"
+      CORE_GRPC_ADDRESS: "core:50051"
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_SECURE: ${SMTP_SECURE:-false}
+      SMTP_REQUIRE_TLS: ${SMTP_REQUIRE_TLS:-true}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+    ports:
+      - "127.0.0.1:50053:50053"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(50053,'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)})"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  # ================================================
+  # LOCATION
+  # ================================================
+
+  location:
+    build:
+      context: .
+      dockerfile: services/location/Dockerfile
+    image: circleup-location:local
+    environment:
+      NODE_ENV: production
+      GRPC_ADDRESS: "0.0.0.0:50054"
+      DATABASE_URL: "postgresql://location_app:location_dev@postgres:5432/location_db?schema=public"
+      REDIS_URL: "redis://redis:6379"
+      CORE_GRPC_ADDRESS: "core:50051"
+      LOCATION_MAX_SHARING_SECONDS: ${LOCATION_MAX_SHARING_SECONDS:-86400}
+      LOCATION_MAX_PIN_SECONDS: ${LOCATION_MAX_PIN_SECONDS:-604800}
+      LOCATION_STALE_AFTER_SECONDS: ${LOCATION_STALE_AFTER_SECONDS:-120}
+      LOCATION_UPDATE_THROTTLE_MS: ${LOCATION_UPDATE_THROTTLE_MS:-2000}
+      LOCATION_EXPIRY_SWEEP_MS: ${LOCATION_EXPIRY_SWEEP_MS:-30000}
+      LOCATION_GRPC_DEADLINE_MS: ${LOCATION_GRPC_DEADLINE_MS:-3000}
+      LOCATION_FEATURE_RULE_KEY: ${LOCATION_FEATURE_RULE_KEY:-features.location.enabled}
+    ports:
+      - "127.0.0.1:50054:50054"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      core:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(50054,'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)})"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  # ================================================
+  # CALLS
+  # ================================================
+
+  calls:
+    build:
+      context: .
+      dockerfile: services/calls/Dockerfile
+    image: circleup-calls:local
+    environment:
+      NODE_ENV: production
+      GRPC_ADDRESS: "0.0.0.0:50055"
+      DATABASE_URL: "postgresql://calls_app:calls_dev@postgres:5432/calls_db?schema=public"
+      REDIS_URL: "redis://redis:6379"
+      CORE_GRPC_ADDRESS: "core:50051"
+      NOTIFICATIONS_GRPC_ADDRESS: "notifications:50053"
+      GRPC_DEADLINE_MS: ${GRPC_DEADLINE_MS:-3000}
+      LIVEKIT_URL: "ws://livekit:7880"
+      LIVEKIT_API_URL: "http://livekit:7880"
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      CALLS_DEFAULT_MAX_PARTICIPANTS: ${CALLS_DEFAULT_MAX_PARTICIPANTS:-8}
+      CALLS_DEFAULT_MAX_DURATION_SECONDS: ${CALLS_DEFAULT_MAX_DURATION_SECONDS:-3600}
+      CALLS_TOKEN_TTL_SECONDS: ${CALLS_TOKEN_TTL_SECONDS:-300}
+      CALLS_RING_TIMEOUT_SECONDS: ${CALLS_RING_TIMEOUT_SECONDS:-60}
+      CALLS_LIFECYCLE_SWEEP_MS: ${CALLS_LIFECYCLE_SWEEP_MS:-15000}
+      CALLS_FEATURE_RULE_KEY: ${CALLS_FEATURE_RULE_KEY:-features.calls.enabled}
+      CALLS_MAX_PARTICIPANTS_RULE_KEY: ${CALLS_MAX_PARTICIPANTS_RULE_KEY:-calls.maxParticipants}
+      CALLS_MAX_DURATION_RULE_KEY: ${CALLS_MAX_DURATION_RULE_KEY:-calls.maxDurationSeconds}
+    ports:
+      - "127.0.0.1:50055:50055"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      core:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+      livekit:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(50055,'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)})"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  # ================================================
+  # EXPENSES
+  # ================================================
+
+  expenses:
+    build:
+      context: .
+      dockerfile: services/expenses/Dockerfile
+    image: circleup-expenses:local
+    environment:
+      NODE_ENV: production
+      GRPC_ADDRESS: "0.0.0.0:50056"
+      DATABASE_URL: "postgresql://expenses_app:expenses_dev@postgres:5432/expenses_db?schema=public"
+      REDIS_URL: "redis://redis:6379"
+      CORE_GRPC_ADDRESS: "core:50051"
+    ports:
+      - "127.0.0.1:50056:50056"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      core:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(50056,'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)})"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  events:
+    build:
+      context: .
+      dockerfile: services/events/Dockerfile
+    image: circleup-events:local
+    environment:
+      NODE_ENV: production
+      GRPC_ADDRESS: "0.0.0.0:50058"
+      DATABASE_URL: "postgresql://events_app:events_dev@postgres:5432/events_db?schema=public"
+      REDIS_URL: "redis://redis:6379"
+      CORE_GRPC_ADDRESS: "core:50051"
+    ports:
+      - "127.0.0.1:50058:50058"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      core:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(50058,'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)})"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  # ================================================
+  # MEDIA
+  # ================================================
+
+  media:
+    build:
+      context: .
+      dockerfile: services/media/Dockerfile
+    image: circleup-media:local
+    environment:
+      NODE_ENV: production
+      GRPC_ADDRESS: "0.0.0.0:50057"
+      DATABASE_URL: "postgresql://media_app:media_dev@postgres:5432/media_db?schema=public"
+      REDIS_URL: "redis://redis:6379"
+      CORE_GRPC_ADDRESS: "core:50051"
+      MEDIA_BUCKET: ${MEDIA_BUCKET:-circleup-media}
+      S3_ENDPOINT: "http://floci:4566"
+      MEDIA_GATEWAY_URL: ${MEDIA_GATEWAY_URL:-http://localhost:3000}
+      AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
+      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-circleup_dev}
+      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-circleup_dev_storage}
+      GROUP_MEDIA_BYTES: ${GROUP_MEDIA_BYTES:-1073741824}
+    ports:
+      - "127.0.0.1:50057:50057"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      core:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "const s=require('net').connect(50057,'127.0.0.1');s.setTimeout(2000);s.on('connect',()=>{s.destroy();process.exit(0)});s.on('error',()=>process.exit(1));s.on('timeout',()=>{s.destroy();process.exit(1)})"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+
+  # ================================================
+  # GATEWAY
+  # ================================================
+
+  gateway:
+    build:
+      context: .
+      dockerfile: apps/gateway/Dockerfile
+    image: circleup-gateway:local
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      GATEWAY_GRPC_PORT: 50050
+      GATEWAY_ALLOWED_ORIGINS: ${GATEWAY_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002}
+      AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET before starting Gateway}
+      JWT_ISSUER: circleup-core
+      JWT_AUDIENCE: circleup-api
+      CORE_GRPC_ADDRESS: "core:50051"
+      NOTIFICATIONS_GRPC_ADDRESS: "notifications:50053"
+      LOCATION_GRPC_ADDRESS: "location:50054"
+      CALLS_GRPC_ADDRESS: "calls:50055"
+      EXPENSES_GRPC_ADDRESS: "expenses:50056"
+      MEDIA_GRPC_ADDRESS: "media:50057"
+      EVENTS_GRPC_ADDRESS: "events:50058"
+      MEDIA_STORAGE_ORIGIN: "http://floci:4566"
+      MEDIA_BUCKET: ${MEDIA_BUCKET:-circleup-media}
+    ports:
+      - "127.0.0.1:3000:3000"
+      - "127.0.0.1:50050:50050"
+    depends_on:
+      core:
+        condition: service_healthy
+      notifications:
+        condition: service_healthy
+      location:
+        condition: service_healthy
+      calls:
+        condition: service_healthy
+      expenses:
+        condition: service_healthy
+      events:
+        condition: service_healthy
+      media:
+        condition: service_healthy
+      floci:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/v1/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ================================================
+  # WEB
+  # ================================================
+
+  web:
+    build:
+      context: .
+      dockerfile: apps/web/Dockerfile
+      args:
+        NEXT_PUBLIC_GRPC_URL: ${NEXT_PUBLIC_GRPC_URL:-http://localhost:3000}
+    image: circleup-web:local
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_GRPC_URL: ${NEXT_PUBLIC_GRPC_URL:-http://localhost:3000}
+      REGISTRATION_REGION_ID: ${REGISTRATION_REGION_ID:-00000000-0000-4000-8000-000000000001}
+    ports:
+      - "127.0.0.1:3001:3001"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+  # ================================================
+  # ADMIN
+  # ================================================
+
+  admin:
+    build:
+      context: .
+      dockerfile: apps/admin/Dockerfile
+      args:
+        NEXT_PUBLIC_GRPC_URL: ${NEXT_PUBLIC_GRPC_URL:-http://localhost:3000}
+    image: circleup-admin:local
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+      HOSTNAME: 0.0.0.0
+      NEXT_PUBLIC_GRPC_URL: ${NEXT_PUBLIC_GRPC_URL:-http://localhost:3000}
+    ports:
+      - "127.0.0.1:3002:3002"
+    depends_on:
+      gateway:
+        condition: service_healthy
+    networks:
+      - private
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002').then(r=>process.exit(r.status<500?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+
+# ================================================
+# PERSISTENT VOLUMES
+# ================================================
+
 volumes:
   postgres_data:
   redis_data:
   floci_data:
+
+# ================================================
+# INTERNAL NETWORK
+# ================================================
+
 networks:
   private:
     driver: bridge
+

@@ -44,41 +44,50 @@ test('requestReset validates email format and avoids enumeration for unknown/thr
   assert.equal(sentCount, 0);
 });
 
-test('requestReset issues hashed PASSWORD_RESET token and sends reset link', async () => {
-  let createdData: Record<string, unknown> | undefined;
-  let capturedUrl = '';
-  const db = {
-    $disconnect: async () => undefined,
-    $transaction: async <T>(fn: (tx: unknown) => Promise<T>) =>
-      fn({
-        $queryRaw: async () => [{ id: USER_ID }],
-        verificationToken: {
-          findFirst: async () => null,
-          updateMany: async () => ({ count: 0 }),
-          create: async ({ data }: { data: Record<string, unknown> }) => {
-            createdData = data;
-            return { id: 'tok-1' };
+test('requestReset issues hashed PASSWORD_RESET token and sends HTTPS reset link', async () => {
+  const prevUrl = process.env.PASSWORD_RESET_URL;
+  process.env.PASSWORD_RESET_URL = 'https://app.example.invalid/reset-password';
+  try {
+    let createdData: Record<string, unknown> | undefined;
+    let capturedUrl = '';
+    const db = {
+      $disconnect: async () => undefined,
+      $transaction: async <T>(fn: (tx: unknown) => Promise<T>) =>
+        fn({
+          $queryRaw: async () => [{ id: USER_ID }],
+          verificationToken: {
+            findFirst: async () => null,
+            updateMany: async () => ({ count: 0 }),
+            create: async ({ data }: { data: Record<string, unknown> }) => {
+              createdData = data;
+              return { id: 'tok-1' };
+            },
           },
-        },
+        }),
+      verificationToken: { updateMany: async () => ({ count: 0 }) },
+    } as unknown as PrismaClient;
+
+    const service = new PasswordResetService(
+      db,
+      makeNotifications(req => {
+        capturedUrl = req.resetUrl;
+        return of({ sent: true });
       }),
-    verificationToken: { updateMany: async () => ({ count: 0 }) },
-  } as unknown as PrismaClient;
+      { retryDelayMs: 0 },
+    );
 
-  const service = new PasswordResetService(
-    db,
-    makeNotifications(req => {
-      capturedUrl = req.resetUrl;
-      return of({ sent: true });
-    }),
-  );
-
-  const result = await service.requestReset('  User@Example.com ');
-  assert.deepEqual(result, { accepted: true });
-  assert.equal(createdData?.purpose, 'PASSWORD_RESET');
-  assert.equal(createdData?.userId, USER_ID);
-  const rawToken = new URL(capturedUrl).searchParams.get('token');
-  assert.ok(rawToken);
-  assert.equal(createdData?.tokenHash, hash(rawToken));
+    const result = await service.requestReset('  User@Example.com ');
+    assert.deepEqual(result, { accepted: true });
+    assert.equal(createdData?.purpose, 'PASSWORD_RESET');
+    assert.equal(createdData?.userId, USER_ID);
+    assert.ok(capturedUrl.startsWith('https://app.example.invalid/reset-password?token='));
+    const rawToken = new URL(capturedUrl).searchParams.get('token');
+    assert.ok(rawToken);
+    assert.equal(createdData?.tokenHash, hash(rawToken));
+  } finally {
+    if (prevUrl === undefined) delete process.env.PASSWORD_RESET_URL;
+    else process.env.PASSWORD_RESET_URL = prevUrl;
+  }
 });
 
 test('requestReset invalidates token when email delivery fails', async () => {
@@ -105,6 +114,7 @@ test('requestReset invalidates token when email delivery fails', async () => {
   const service = new PasswordResetService(
     db,
     makeNotifications(() => throwError(() => new Error('smtp down'))),
+    { retryDelayMs: 0 },
   );
 
   assert.deepEqual(await service.requestReset('user@example.com'), { accepted: true });

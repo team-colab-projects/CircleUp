@@ -9,11 +9,19 @@
       POSTGRES_USER: circleup_root
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-circleup_dev}
       POSTGRES_DB: postgres
+      CORE_DATABASE_URL: "${CORE_DATABASE_URL:-postgresql://core_app:core_dev@postgres:5432/core_db?schema=public}"
+      NOTIFICATIONS_DATABASE_URL: "${NOTIFICATIONS_DATABASE_URL:-postgresql://notifications_app:notifications_dev@postgres:5432/notifications_db?schema=public}"
+      LOCATION_DATABASE_URL: "${LOCATION_DATABASE_URL:-postgresql://location_app:location_dev@postgres:5432/location_db?schema=public}"
+      CALLS_DATABASE_URL: "${CALLS_DATABASE_URL:-postgresql://calls_app:calls_dev@postgres:5432/calls_db?schema=public}"
+      EXPENSES_DATABASE_URL: "${EXPENSES_DATABASE_URL:-postgresql://expenses_app:expenses_dev@postgres:5432/expenses_db?schema=public}"
+      EVENTS_DATABASE_URL: "${EVENTS_DATABASE_URL:-postgresql://events_app:events_dev@postgres:5432/events_db?schema=public}"
+      MEDIA_DATABASE_URL: "${MEDIA_DATABASE_URL:-postgresql://media_app:media_dev@postgres:5432/media_db?schema=public}"
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./infra/postgres/init.sql:/docker-entrypoint-initdb.d/10-services.sql:ro
+      - ./infra/postgres/init.sh:/docker-entrypoint-initdb.d/10-services.sh:ro
+      - ./infra/postgres/init.sql:/etc/circleup/init.sql:ro
     networks:
       - private
     healthcheck:
@@ -41,15 +49,16 @@
   livekit:
     image: livekit/livekit-server:v1.8.4
     command:
-      - "--dev"
-      - "--bind"
-      - "0.0.0.0"
-      - "--node-ip"
-      - "${LIVEKIT_NODE_IP:-192.168.1.8}"
+      - "--config"
+      - "/etc/livekit.yaml"
+    environment:
+      LIVEKIT_KEYS: "${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY}: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET}"
     ports:
-      - "7880:7880"
+      - "${LIVEKIT_SIGNALING_BIND:-127.0.0.1}:7880:7880"
       - "7881:7881"
       - "7882:7882/udp"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
     networks:
       - private
     restart: unless-stopped
@@ -61,10 +70,11 @@
 
   floci:
     image: floci/floci:latest-compat
+    profiles: ["floci"]
     environment:
       FLOCI_STORAGE_MODE: persistent
       FLOCI_STORAGE_PERSISTENT_PATH: /app/data
-      FLOCI_SECURITY_EXTRA_CORS_ALLOWED_ORIGINS: http://localhost:3001,http://localhost:3002,http://${LIVEKIT_NODE_IP:-192.168.1.8}:3001,http://${LIVEKIT_NODE_IP:-192.168.1.8}:3002
+      FLOCI_SECURITY_EXTRA_CORS_ALLOWED_ORIGINS: http://localhost:3001,http://localhost:3002,http://192.168.1.8:3001,http://192.168.1.8:3002
       FLOCI_SECURITY_EXTRA_CORS_ALLOWED_HEADERS: content-type,x-amz-acl,x-amz-meta-*
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-circleup_dev}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-circleup_dev_storage}
@@ -93,17 +103,18 @@
     build:
       context: .
       dockerfile: services/core/Dockerfile
-    image: circleup-core:local
+    image: ${CIRCLEUP_IMAGE_PREFIX:-}circleup-core:${CIRCLEUP_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       GRPC_ADDRESS: "0.0.0.0:50051"
-      DATABASE_URL: "postgresql://core_app:core_dev@postgres:5432/core_db?schema=public"
+      DATABASE_URL: "${CORE_DATABASE_URL:-postgresql://core_app:core_dev@postgres:5432/core_db?schema=public}"
       REDIS_URL: "redis://redis:6379"
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET before starting Core}
-      JWT_ISSUER: circleup-core
-      JWT_AUDIENCE: circleup-api
+      JWT_ISSUER: ${JWT_ISSUER:-circleup-core}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-circleup-api}
       NOTIFICATIONS_GRPC_ADDRESS: "notifications:50053"
-      EMAIL_VERIFICATION_URL: "http://localhost:3001/verify-email"
+      EMAIL_VERIFICATION_URL: "${EMAIL_VERIFICATION_URL:-http://localhost:3001/verify-email}"
+      PASSWORD_RESET_URL: "${PASSWORD_RESET_URL:-http://localhost:3001/reset-password}"
     ports:
       - "127.0.0.1:50051:50051"
     depends_on:
@@ -131,11 +142,11 @@
     build:
       context: .
       dockerfile: services/notifications/Dockerfile
-    image: circleup-notifications:local
+    image: ${CIRCLEUP_IMAGE_PREFIX:-}circleup-notifications:${CIRCLEUP_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       GRPC_ADDRESS: "0.0.0.0:50053"
-      DATABASE_URL: "postgresql://notifications_app:notifications_dev@postgres:5432/notifications_db?schema=public"
+      DATABASE_URL: "${NOTIFICATIONS_DATABASE_URL:-postgresql://notifications_app:notifications_dev@postgres:5432/notifications_db?schema=public}"
       REDIS_URL: "redis://redis:6379"
       CORE_GRPC_ADDRESS: "core:50051"
       SMTP_HOST: ${SMTP_HOST:-}
@@ -170,11 +181,11 @@
     build:
       context: .
       dockerfile: services/location/Dockerfile
-    image: circleup-location:local
+    image: ${CIRCLEUP_IMAGE_PREFIX:-}circleup-location:${CIRCLEUP_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       GRPC_ADDRESS: "0.0.0.0:50054"
-      DATABASE_URL: "postgresql://location_app:location_dev@postgres:5432/location_db?schema=public"
+      DATABASE_URL: "${LOCATION_DATABASE_URL:-postgresql://location_app:location_dev@postgres:5432/location_db?schema=public}"
       REDIS_URL: "redis://redis:6379"
       CORE_GRPC_ADDRESS: "core:50051"
       LOCATION_MAX_SHARING_SECONDS: ${LOCATION_MAX_SHARING_SECONDS:-86400}
@@ -211,19 +222,19 @@
     build:
       context: .
       dockerfile: services/calls/Dockerfile
-    image: circleup-calls:local
+    image: ${CIRCLEUP_IMAGE_PREFIX:-}circleup-calls:${CIRCLEUP_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       GRPC_ADDRESS: "0.0.0.0:50055"
-      DATABASE_URL: "postgresql://calls_app:calls_dev@postgres:5432/calls_db?schema=public"
+      DATABASE_URL: "${CALLS_DATABASE_URL:-postgresql://calls_app:calls_dev@postgres:5432/calls_db?schema=public}"
       REDIS_URL: "redis://redis:6379"
       CORE_GRPC_ADDRESS: "core:50051"
       NOTIFICATIONS_GRPC_ADDRESS: "notifications:50053"
       GRPC_DEADLINE_MS: ${GRPC_DEADLINE_MS:-3000}
-      LIVEKIT_URL: "ws://livekit:7880"
-      LIVEKIT_API_URL: "http://livekit:7880"
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-devkey}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-secret}
+      LIVEKIT_URL: "${LIVEKIT_URL:-ws://localhost:7880}"
+      LIVEKIT_API_URL: "${LIVEKIT_API_URL:-http://livekit:7880}"
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Set LIVEKIT_API_KEY}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set LIVEKIT_API_SECRET}
       CALLS_DEFAULT_MAX_PARTICIPANTS: ${CALLS_DEFAULT_MAX_PARTICIPANTS:-8}
       CALLS_DEFAULT_MAX_DURATION_SECONDS: ${CALLS_DEFAULT_MAX_DURATION_SECONDS:-3600}
       CALLS_TOKEN_TTL_SECONDS: ${CALLS_TOKEN_TTL_SECONDS:-300}
@@ -263,11 +274,11 @@
     build:
       context: .
       dockerfile: services/expenses/Dockerfile
-    image: circleup-expenses:local
+    image: ${CIRCLEUP_IMAGE_PREFIX:-}circleup-expenses:${CIRCLEUP_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       GRPC_ADDRESS: "0.0.0.0:50056"
-      DATABASE_URL: "postgresql://expenses_app:expenses_dev@postgres:5432/expenses_db?schema=public"
+      DATABASE_URL: "${EXPENSES_DATABASE_URL:-postgresql://expenses_app:expenses_dev@postgres:5432/expenses_db?schema=public}"
       REDIS_URL: "redis://redis:6379"
       CORE_GRPC_ADDRESS: "core:50051"
     ports:
@@ -293,11 +304,11 @@
     build:
       context: .
       dockerfile: services/events/Dockerfile
-    image: circleup-events:local
+    image: ${CIRCLEUP_IMAGE_PREFIX:-}circleup-events:${CIRCLEUP_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       GRPC_ADDRESS: "0.0.0.0:50058"
-      DATABASE_URL: "postgresql://events_app:events_dev@postgres:5432/events_db?schema=public"
+      DATABASE_URL: "${EVENTS_DATABASE_URL:-postgresql://events_app:events_dev@postgres:5432/events_db?schema=public}"
       REDIS_URL: "redis://redis:6379"
       CORE_GRPC_ADDRESS: "core:50051"
     ports:
@@ -327,19 +338,19 @@
     build:
       context: .
       dockerfile: services/media/Dockerfile
-    image: circleup-media:local
+    image: ${CIRCLEUP_IMAGE_PREFIX:-}circleup-media:${CIRCLEUP_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       GRPC_ADDRESS: "0.0.0.0:50057"
-      DATABASE_URL: "postgresql://media_app:media_dev@postgres:5432/media_db?schema=public"
+      DATABASE_URL: "${MEDIA_DATABASE_URL:-postgresql://media_app:media_dev@postgres:5432/media_db?schema=public}"
       REDIS_URL: "redis://redis:6379"
       CORE_GRPC_ADDRESS: "core:50051"
       MEDIA_BUCKET: ${MEDIA_BUCKET:-circleup-media}
-      S3_ENDPOINT: "http://floci:4566"
-      MEDIA_GATEWAY_URL: ${MEDIA_GATEWAY_URL:-http://localhost:3000}
+      S3_ENDPOINT: "${S3_ENDPOINT-http://floci:4566}"
+      MEDIA_GATEWAY_URL: "${MEDIA_GATEWAY_URL-http://localhost:3000}"
       AWS_DEFAULT_REGION: ${AWS_DEFAULT_REGION:-us-east-1}
-      AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-circleup_dev}
-      AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-circleup_dev_storage}
+      AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID:-}"
+      AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY:-}"
       GROUP_MEDIA_BYTES: ${GROUP_MEDIA_BYTES:-1073741824}
     ports:
       - "127.0.0.1:50057:50057"
@@ -352,6 +363,7 @@
         condition: service_healthy
       floci:
         condition: service_healthy
+        required: false
     networks:
       - private
     restart: unless-stopped
@@ -370,16 +382,18 @@
     build:
       context: .
       dockerfile: apps/gateway/Dockerfile
-    image: circleup-gateway:local
+    image: ${CIRCLEUP_IMAGE_PREFIX:-}circleup-gateway:${CIRCLEUP_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       PORT: 3000
       GATEWAY_GRPC_PORT: 50050
       GATEWAY_ALLOWED_ORIGINS: ${GATEWAY_ALLOWED_ORIGINS:-http://localhost:3001,http://localhost:3002}
       AUTH_COOKIE_SECURE: ${AUTH_COOKIE_SECURE:-false}
+      AUTH_RATE_LIMIT_ENABLED: ${AUTH_RATE_LIMIT_ENABLED:-true}
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET before starting Gateway}
-      JWT_ISSUER: circleup-core
-      JWT_AUDIENCE: circleup-api
+      JWT_ISSUER: ${JWT_ISSUER:-circleup-core}
+      JWT_AUDIENCE: ${JWT_AUDIENCE:-circleup-api}
+      JWT_CLOCK_TOLERANCE_SECONDS: ${JWT_CLOCK_TOLERANCE_SECONDS:-0}
       CORE_GRPC_ADDRESS: "core:50051"
       NOTIFICATIONS_GRPC_ADDRESS: "notifications:50053"
       LOCATION_GRPC_ADDRESS: "location:50054"
@@ -387,7 +401,7 @@
       EXPENSES_GRPC_ADDRESS: "expenses:50056"
       MEDIA_GRPC_ADDRESS: "media:50057"
       EVENTS_GRPC_ADDRESS: "events:50058"
-      MEDIA_STORAGE_ORIGIN: "http://floci:4566"
+      MEDIA_STORAGE_ORIGIN: "${MEDIA_STORAGE_ORIGIN-http://floci:4566}"
       MEDIA_BUCKET: ${MEDIA_BUCKET:-circleup-media}
     ports:
       - "127.0.0.1:3000:3000"
@@ -409,6 +423,7 @@
         condition: service_healthy
       floci:
         condition: service_healthy
+        required: false
     networks:
       - private
     restart: unless-stopped
@@ -429,7 +444,7 @@
       dockerfile: apps/web/Dockerfile
       args:
         NEXT_PUBLIC_GRPC_URL: ${NEXT_PUBLIC_GRPC_URL:-http://localhost:3000}
-    image: circleup-web:local
+    image: ${CIRCLEUP_FRONTEND_IMAGE_PREFIX:-}circleup-web:${CIRCLEUP_FRONTEND_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       PORT: 3001
@@ -461,7 +476,8 @@
       dockerfile: apps/admin/Dockerfile
       args:
         NEXT_PUBLIC_GRPC_URL: ${NEXT_PUBLIC_GRPC_URL:-http://localhost:3000}
-    image: circleup-admin:local
+        NEXT_PUBLIC_BASE_PATH: ${NEXT_PUBLIC_BASE_PATH:-}
+    image: ${CIRCLEUP_FRONTEND_IMAGE_PREFIX:-}circleup-admin:${CIRCLEUP_FRONTEND_IMAGE_TAG:-local}
     environment:
       NODE_ENV: production
       PORT: 3002

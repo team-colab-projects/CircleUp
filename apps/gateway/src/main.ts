@@ -20,6 +20,7 @@ import { EXPENSES_GRPC, MEDIA_GRPC, EVENTS_GRPC, CORE_GRPC, NOTIFICATIONS_GRPC, 
 import { createDomainRoutes } from './grpc-clients/domain-routes';
 import { createAuthInterceptor } from './auth/auth-guard';
 import { createAuthRoutes } from './auth/auth-rpc';
+import { createAuthRateLimitMiddleware } from './auth/rate-limit';
 import { createNotificationsRoutes } from './notifications/notifications-rpc';
 import { albumStorage } from './media/album-storage';
 import { createChatEventsMiddleware } from './chat/chat-events';
@@ -29,8 +30,9 @@ async function bootstrap() {
   app.enableShutdownHooks();
   const allowedOrigins = new Set(listEnv('GATEWAY_ALLOWED_ORIGINS', ['http://localhost:3001', 'http://localhost:3002']));
   const storageOrigin = process.env.MEDIA_STORAGE_ORIGIN;
-  app.enableCors({ origin: (origin: string | undefined, callback: (error: Error | null, allowed: boolean) => void) => callback(null, Boolean(origin && allowedOrigins.has(origin))), credentials: true, methods: [...new Set([...cors.allowedMethods, 'GET', 'PUT', 'DELETE'])], allowedHeaders: [...cors.allowedHeaders, REQUEST_ID_HEADER, IDEMPOTENCY_KEY_HEADER], exposedHeaders: [...cors.exposedHeaders, REQUEST_ID_HEADER] });
+  app.enableCors({ origin: (origin: string | undefined, callback: (error: Error | null, allowed: boolean) => void) => callback(null, Boolean(origin && allowedOrigins.has(origin))), credentials: true, methods: [...new Set([...cors.allowedMethods, 'GET', 'PUT', 'DELETE'])], allowedHeaders: [...cors.allowedHeaders, REQUEST_ID_HEADER, IDEMPOTENCY_KEY_HEADER], exposedHeaders: [...cors.exposedHeaders, REQUEST_ID_HEADER, 'Retry-After'] });
   if (storageOrigin) app.use(albumStorage(storageOrigin, process.env.MEDIA_BUCKET || 'circleup-media'));
+  app.use(createAuthRateLimitMiddleware());
   const core = app.get<ClientGrpc>(CORE_GRPC);
   const chatEvents = createChatEventsMiddleware(core, allowedOrigins);
   app.use(chatEvents.middleware);

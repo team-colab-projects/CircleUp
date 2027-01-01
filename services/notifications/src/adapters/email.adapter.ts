@@ -87,9 +87,9 @@ export class SmtpEmailAdapter implements EmailDeliveryAdapter {
         secure: config.secure,
         requireTLS: config.requireTLS,
         auth: config.user ? { user: config.user, pass: config.pass } : undefined,
-        connectionTimeout: 4000,
-        greetingTimeout: 4000,
-        socketTimeout: 8000,
+        connectionTimeout: 3000,
+        greetingTimeout: 3000,
+        socketTimeout: 4000,
       }),
   ) {}
 

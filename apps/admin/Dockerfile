@@ -14,7 +14,9 @@ COPY . .
 RUN pnpm install --frozen-lockfile
 
 ARG NEXT_PUBLIC_GRPC_URL=http://localhost:3000
+ARG NEXT_PUBLIC_BASE_PATH=
 ENV NEXT_PUBLIC_GRPC_URL=${NEXT_PUBLIC_GRPC_URL}
+ENV NEXT_PUBLIC_BASE_PATH=${NEXT_PUBLIC_BASE_PATH}
 ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN pnpm exec turbo run build --filter=@circleup/admin...

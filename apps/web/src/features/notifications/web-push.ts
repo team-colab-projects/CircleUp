@@ -8,13 +8,7 @@ import { browserSessionClient, identityClient, notificationsClient } from '../au
 const cacheName = 'circleup-push';
 const accountKey = '/circleup-push-account';
 const registrationKey = 'circleup.web-push';
-const configuration = {
-  apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-  projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
-  messagingSenderId: process.env.NEXT_PUBLIC_FIREBASE_MESSAGING_SENDER_ID,
-  appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
-};
-const vapidKey = process.env.NEXT_PUBLIC_FIREBASE_VAPID_KEY;
+const vapidKey = process.env.NEXT_PUBLIC_WEB_PUSH_VAPID_PUBLIC_KEY?.trim();
 
 function webPushBlocker() {
   if (typeof window === 'undefined') return 'Open CircleUp in a browser to enable push notifications.';
@@ -24,8 +18,8 @@ function webPushBlocker() {
   if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) {
     return 'Push notifications are unavailable in this browser or browsing mode.';
   }
-  if (!vapidKey?.trim() || !Object.values(configuration).every(value => value?.trim())) {
-    return 'Web push is not configured. The server needs the Firebase web app settings and a public VAPID key.';
+  if (!vapidKey) {
+    return 'Web push is not configured. CircleUp needs its public Web Push (VAPID) key.';
   }
 }
 
@@ -49,12 +43,22 @@ function serialize(work: () => Promise<void>) {
   return next;
 }
 
-async function firebaseMessaging() {
-  const [app, sdk] = await Promise.all([import('firebase/app'), import('firebase/messaging')]);
-  if (!await sdk.isSupported()) throw new Error('This browser does not support push notifications.');
-  const name = 'circleup-push';
-  const firebaseApp = app.getApps().find(item => item.name === name) ?? app.initializeApp(configuration, name);
-  return { sdk, messaging: sdk.getMessaging(firebaseApp) };
+function applicationServerKey(key: string) {
+  const base64 = key.replace(/-/g, '+').replace(/_/g, '/');
+  return Uint8Array.from(atob(base64), char => char.charCodeAt(0));
+}
+
+async function getSubscription(registration: ServiceWorkerRegistration, key: string) {
+  const publicKey = applicationServerKey(key);
+  const current = await registration.pushManager.getSubscription();
+  if (current) {
+    const existingKey = new Uint8Array(current.options.applicationServerKey ?? new ArrayBuffer(0));
+    if (existingKey.length === publicKey.length && existingKey.every((byte, i) => byte === publicKey[i])) {
+      return current;
+    }
+    await current.unsubscribe();
+  }
+  return registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: publicKey });
 }
 
 async function clearBrowserPush() {
@@ -65,7 +69,7 @@ async function clearBrowserPush() {
 
 function register(userId: string) {
   return serialize(async () => {
-    if (signingOut || webPushBlocker()) return;
+    if (signingOut || !vapidKey || webPushBlocker()) return;
     if ((await identityClient.getMe({}, { timeoutMs: 5000 })).userId !== userId || signingOut) return;
     const saved = savedRegistration();
     if (saved && saved.userId !== userId) await clearBrowserPush();
@@ -77,23 +81,36 @@ function register(userId: string) {
       }
       return;
     }
-    const { sdk, messaging } = await firebaseMessaging();
     const registration = await navigator.serviceWorker.register('/circleup-push.js', { scope: '/' });
     const active = await navigator.serviceWorker.ready;
     if (active.scope !== registration.scope) throw new Error('CircleUp push service worker is unavailable.');
-    const token = await sdk.getToken(messaging, { vapidKey, serviceWorkerRegistration: registration });
+    const subscription = await getSubscription(active, vapidKey);
+    const { endpoint, keys } = subscription.toJSON();
+    if (!endpoint || !keys?.p256dh || !keys.auth) throw new Error('The browser did not return a push subscription.');
     if (signingOut) return;
-    if (saved?.userId === userId && saved.token !== token) {
+    if (saved?.userId === userId && saved.token !== endpoint) {
       await notificationsClient.revokeDeviceToken({ token: saved.token }, { timeoutMs: 5000 });
     }
-    localStorage.setItem(registrationKey, JSON.stringify({ userId, token }));
     await notificationsClient.registerDeviceToken({
-      token, platform: DevicePlatform.WEB, expectedUserId: userId,
+      platform: DevicePlatform.WEB, expectedUserId: userId,
+      webPushSubscription: { endpoint, p256dh: keys.p256dh, auth: keys.auth },
     }, { timeoutMs: 5000 });
+    localStorage.setItem(registrationKey, JSON.stringify({ userId, token: endpoint }));
     const cache = await caches.open(cacheName);
     if (await (await cache.match(accountKey))?.text() !== userId) await clearBrowserPush();
     await (await caches.open(cacheName)).put(accountKey, new Response(userId));
+    window.dispatchEvent(new Event('circleup-push-change'));
   });
+}
+
+export async function isWebPushEnabled(userId: string): Promise<boolean> {
+  if (!userId || signingOut || webPushBlocker() || Notification.permission !== 'granted') return false;
+  const saved = savedRegistration();
+  if (saved?.userId !== userId) return false;
+  const worker = await navigator.serviceWorker.getRegistration('/');
+  const subscription = await worker?.pushManager.getSubscription();
+  if (!subscription || subscription.endpoint !== saved.token) return false;
+  return await (await (await caches.open(cacheName)).match(accountKey))?.text() === userId;
 }
 
 export async function enableWebPush(userId: string) {
@@ -105,6 +122,7 @@ export async function enableWebPush(userId: string) {
   }
   if (permission !== 'granted') throw new Error('Notification permission was not granted.');
   await register(userId);
+  if (!await isWebPushEnabled(userId)) throw new Error('Registration incomplete. Reload and try again.');
 }
 
 export async function signOutWithWebPush() {

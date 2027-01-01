@@ -1,5 +1,8 @@
 'use client';
 
+import { randomUuid } from '../lib/random-uuid';
+import { CacheProvider, GroupPrefetch } from '@circleup/circles';
+import { webCircleStorage } from '../lib/circle-cache';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { ConnectError } from '@connectrpc/connect';
 import styles from './member-workspace.module.css';
@@ -38,7 +41,7 @@ import {
 import { GuardianPanel } from '../features/guardian/guardian-panel';
 import { useEffectiveConfig } from '../features/rules/config-polling';
 import { CallStatus, CallType } from '@circleup/generated/web/calls/v1/calls_pb';
-import { callsClient, groupsClient, identityClient, notificationsClient } from '../features/auth/grpc';
+import { callsClient, groupsClient, identityClient, notificationsClient, transport } from '../features/auth/grpc';
 import type { GroupSummary } from '@circleup/generated/web/groups/v1/groups_pb';
 import { groupInviteToken, isRingingPush, previewMessageBody, type ActivitySection, type PushRoute } from '@circleup/circles';
 import { useWebPush } from '../features/notifications/web-push';
@@ -649,6 +652,8 @@ export function MemberWorkspace({
 
   const offeredCall = !voice.activeCall && voice.connectionState !== 'connecting' ? pushCall?.call ?? incomingCall : undefined;
   return (
+    <CacheProvider user={currentUserId} storage={webCircleStorage}>
+    <GroupPrefetch groupId={selectedGroupId} transport={transport} uuid={randomUuid} />
     <div className={`${styles.messenger} ${navigationOpen ? styles.navigationOpen : ''}`}>
       {offeredCall && (
         <IncomingCallBanner
@@ -1434,5 +1439,6 @@ export function MemberWorkspace({
         </div>
       </main>
     </div>
+    </CacheProvider>
   );
 }

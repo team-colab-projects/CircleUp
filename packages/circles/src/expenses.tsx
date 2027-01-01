@@ -1,5 +1,8 @@
 import { useState, useEffect, useRef } from 'react';
 import { allocate, format, minor } from './api';
+import { useCachedValue } from './cache';
+import { expensesKey } from './prefetch';
+import type { GetBalancesResponse } from '@circleup/generated/web/expenses/v1/expenses_pb';
 import { useAction, useCircle } from './ui';
 export function Expenses({ active = true }: { active?: boolean }) {
   const {
@@ -12,6 +15,8 @@ export function Expenses({ active = true }: { active?: boolean }) {
   } = useCircle();
   const { Box, Field, Button, Label } = ui,
     { run, status, pending } = useAction(ui);
+  const key = expensesKey(groupId);
+  const { value: cached, cache } = useCachedValue<GetBalancesResponse>(key);
   const [amount, setAmount] = useState(''),
     [description, describe] = useState(''),
     [payerId, payer] = useState(me);
@@ -54,10 +59,11 @@ export function Expenses({ active = true }: { active?: boolean }) {
   async function refresh(beforeExpenseId = '') {
     if (demo) return;
     paginated.current = Boolean(beforeExpenseId);
-    const data = await api.expenses.getBalances(
-      { groupId, currency: 'INR', beforeExpenseId },
-      api.read,
-    );
+    const request = () => api.expenses.getBalances({ groupId, currency: 'INR', beforeExpenseId }, api.read);
+    const data = !beforeExpenseId && cache ? await cache.fetch(key, request) : await request();
+    apply(data, beforeExpenseId);
+  }
+  function apply(data: GetBalancesResponse, beforeExpenseId = '') {
     update(
       Object.fromEntries(data.balances.map((b) => [b.userId, b.amountMinor])),
     );
@@ -74,8 +80,12 @@ export function Expenses({ active = true }: { active?: boolean }) {
     setLoaded(true);
   }
   useEffect(() => {
-    void run(refresh);
-  }, [demo, groupId, api]);
+    if (cached) apply(cached);
+  }, [cached]);
+  useEffect(() => {
+    if (cached) void refresh().catch(() => {});
+    else void run(refresh);
+  }, [demo, groupId, api, cache]);
 
   useEffect(() => {
     if (demo || !active || pending) return;

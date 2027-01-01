@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { loadBatchedPhoto } from '@circleup/circles';
 import type { Photo } from '@circleup/generated/web/media/v1/media_pb';
 import { mediaClient } from '../auth/grpc';
 import { albumUrl } from '../groups/album-url';
@@ -10,24 +11,45 @@ export function DirectPhoto({ peerId, photoId }: { peerId: string; photoId: stri
   const [revision, retry] = useState(0);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     setFailed(false);
-    void mediaClient.getDirectPhoto({ peerId, assetId: photoId }, { signal: controller.signal }).then(result => {
-      if (!controller.signal.aborted) {
-        setPhoto(result.photo);
-        setFailed(!result.photo);
-      }
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
+    void loadBatchedPhoto({
+      client: mediaClient,
+      scope: { kind: 'direct', id: peerId },
+      assetId: photoId,
+    })
+      .then(result => {
+        if (active) {
+          setPhoto(result);
+          setFailed(!result);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
   }, [peerId, photoId, revision]);
 
   if (failed) return <button type="button" onClick={() => retry(value => value + 1)}>Retry photo</button>;
   if (!photo) return <small role="status">Loading photo…</small>;
 
   return (
-    <a className={styles.directPhoto} aria-label="Open shared photo" href={albumUrl(photo.url)} target="_blank" rel="noreferrer">
-      <img src={albumUrl(photo.thumbnail || photo.url)} alt="Photo shared in this conversation"
-        loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} />
+    <a
+      className={styles.directPhoto}
+      aria-label="Open shared photo"
+      href={albumUrl(photo.previewUrl || photo.url)}
+      target="_blank"
+      rel="noreferrer"
+    >
+      <img
+        src={albumUrl(photo.thumbnail || photo.previewUrl || photo.url)}
+        alt="Photo shared in this conversation"
+        loading="lazy"
+        referrerPolicy="no-referrer"
+        onError={() => setFailed(true)}
+      />
     </a>
   );
 }

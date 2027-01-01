@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { Transport } from '@connectrpc/connect';
 import { client, type Group, type Member } from './api';
+import { useCachedValue } from './cache';
+import { groupData, groupKey, type GroupData } from './prefetch';
 import { Context, type Kit, useAction } from './ui';
 import { Expenses } from './expenses';
 import { Events } from './events';
@@ -10,7 +12,7 @@ export { groupInviteLink, groupInviteToken } from './invite-link';
 export { retainUnchangedMessages, useChat } from './chat';
 export { previewMessageBody } from './message-preview';
 export { isRingingPush, readPushRoute, type PushRoute } from './push-route';
-export type { Kit } from './ui';
+export type { Kit, UploadFile } from './ui';
 const tabs = { Expenses, Events, Polls, Photos };
 export type ActivitySection = keyof typeof tabs;
 export function activitySectionForNotification(category: string, templateKey: string): ActivitySection {
@@ -59,10 +61,13 @@ function Workspace({
   );
   const { Box, Button, Label } = ui,
     { run, status, pending } = useAction(ui);
+  const { value: saved, cache } = useCachedValue<GroupData>(groupKey(groupId ?? ""));
   const [groups, show] = useState<Group[]>([]),
-    [group, select] = useState<Group>(),
-    [members, fill] = useState<Member[]>([]),
+    [selectedGroup, select] = useState<Group>(),
+    [selectedMembers, fill] = useState<Member[]>([]),
     [me, identify] = useState('');
+  const group = !demo && groupId ? cache ? saved?.group : selectedGroup : selectedGroup;
+  const members = !demo && groupId ? cache ? saved?.members ?? [] : selectedMembers : selectedMembers;
   const [tab, pick] = useState('Expenses');
   const [pollEvent, setPollEvent] = useState<{ id: string; title: string; groupId: string }>();
   async function choose(g: Group, silent = false) {
@@ -105,6 +110,13 @@ function Workspace({
       );
       return;
     }
+    if (groupId) {
+      const data = cache ? await cache.fetch(groupKey(groupId), () => groupData(api, groupId)) : await groupData(api, groupId);
+      select(data.group); fill(data.members);
+      if (!cache) identify((await api.identity.getMe({}, api.read)).userId);
+      else identify(cache.user);
+      return;
+    }
     select(undefined);
     show([]);
     const [account, rows] = await Promise.all([
@@ -118,13 +130,15 @@ function Workspace({
     else return 'Join an active group to share expenses and plans.';
   }
   useEffect(() => {
-    void run(load);
-  }, [api, groupId]);
+    if (saved && cache) identify(cache.user);
+    if (saved) void load().catch(() => {});
+    else void run(load);
+  }, [api, groupId, cache]);
   useEffect(() => {
     if (demo || !group) return;
     let cancelled = false;
     const timer = setInterval(() => {
-      void choose(group, true).catch(() => {
+      void (cache && groupId ? cache.fetch(groupKey(groupId), () => groupData(api, groupId)) : choose(group, true)).catch(() => {
         if (!cancelled) {
           // Keep current members visible if a background poll fails.
         }
@@ -134,7 +148,7 @@ function Workspace({
       cancelled = true;
       clearInterval(timer);
     };
-  }, [api, demo, group]);
+  }, [api, demo, group?.groupId, cache]);
   const [switching, switchGroups] = useState(false);
   const activeSection = section ?? tab;
   const [visited, visit] = useState(() => [activeSection]);
@@ -179,7 +193,7 @@ function Workspace({
           Sample group · Changes disappear when you exit.
         </Label>
       )}
-      {status}
+      {!group && status}
       {(switching || !group) && !demo && !groupId && (
         <Box kind="row">
           {groups.map((g) => (
@@ -204,7 +218,7 @@ function Workspace({
         <Context.Provider
           key={group.groupId}
           value={{
-            ui, api, me, members, group, demo, onEventCall,
+            ui, api, me: cache?.user ?? me, members, group, demo, onEventCall,
             pollEvent: pollEvent?.groupId === group.groupId ? pollEvent : undefined,
             clearPollEvent: () => setPollEvent(undefined),
             planPollEvent: poll => {
@@ -237,3 +251,11 @@ function Workspace({
     </>
   );
 }
+
+export { CacheProvider, clearCircleCache, useCircleCache, useCachedValue, cacheKey, useQueryClient } from './cache';
+
+export { useConversation, mergeLatest, mergeAfter, type ChatRealtimeConfig } from './conversation';
+
+export { GroupPrefetch, pollKey, pollIdsKey } from './prefetch';
+
+export { loadBatchedPhoto, clearPhotoBatchCache } from './photo-batch';

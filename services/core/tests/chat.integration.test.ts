@@ -60,6 +60,7 @@ test('circle chat history, retries, visibility and moderation', async () => {
         where: { body: { path: ['payload', 'messageId'], equals: messageId } },
       })).map(row => (row.body as { payload: unknown }).payload);
       assert.deepEqual(await events(post.messageId), [{
+        senderName: 'CircleUp member', groupName: 'Chat integration', preview: 'Hello',
         messageId: post.messageId, groupId, senderId: member.userId, recipientIds: [owner.userId],
       }]);
 
@@ -71,6 +72,7 @@ test('circle chat history, retries, visibility and moderation', async () => {
       await social.updateDirectMessage({ ...dm, body: 'Updated private message' }, owner, false);
       await social.updateDirectMessage(dm, owner, true);
       assert.deepEqual(await events(dm.messageId), [{
+        senderName: 'CircleUp member', preview: 'Private',
         messageId: dm.messageId, senderId: owner.userId, recipientIds: [member.userId],
       }]);
       assert.equal((await read(member)).messages.length, 1);

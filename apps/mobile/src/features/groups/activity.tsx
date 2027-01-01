@@ -1,6 +1,7 @@
 import { Circles, type ActivitySection, type Kit } from '@circleup/circles';
 import { Alert, Image, Linking, Pressable, Text, TextInput, View } from 'react-native';
-import { pickMedia } from './pick-media';
+import { Image as ExpoImage } from 'expo-image';
+import { pickMedia, pickAlbumMedia } from './pick-media';
 import { randomUUID } from 'expo-crypto';
 import { transport } from '../auth/grpc';
 import { mobileColors } from '../mobile-styles';
@@ -229,7 +230,7 @@ const ui: Kit = {
       )}
     </View>
   ),
-  Photo: ({ label, url, on, full, contentType }) => contentType?.startsWith('video/') && full ? (
+  Photo: ({ label, url, on, full, contentType, placeholder }) => contentType?.startsWith('video/') && full ? (
     <View style={{ gap: 10 }}>
       <Pressable accessibilityRole="button" style={{ minHeight: 44, justifyContent: 'center' }}
         onPress={() => void Linking.openURL(url).catch(() => Alert.alert('Unable to open video', 'Refresh the album and try again.'))}>
@@ -252,9 +253,11 @@ const ui: Kit = {
       onPress={on}
       style={{ width: full ? '100%' : '32.4%' }}
     >
-      <Image
-        source={{ uri: url }}
-        resizeMode={full ? 'contain' : 'cover'}
+      <ExpoImage
+        source={url ? { uri: url } : undefined}
+        placeholder={placeholder ? { uri: placeholder } : undefined}
+        cachePolicy="memory-disk"
+        contentFit={full ? 'contain' : 'cover'}
         style={{ width: '100%', aspectRatio: full ? 0.9 : 1, borderRadius: 6 }}
       />
       {full ? (
@@ -288,6 +291,9 @@ const ui: Kit = {
       ),
     ),
   pick: pickMedia,
+  pickMany: pickAlbumMedia,
+  preload: url => { if (url) void ExpoImage.prefetch(url); },
+  download: url => { void Linking.openURL(url); },
 };
 export function GroupActivity({ token, groupId, section, onSectionChange, onEventCall }: {
   token: string;

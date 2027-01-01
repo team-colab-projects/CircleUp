@@ -195,6 +195,13 @@ export interface RegisterDeviceTokenRequest {
   token: string;
   platform: DevicePlatform;
   expectedUserId?: string | undefined;
+  webPushSubscription?: WebPushSubscription | undefined;
+}
+
+export interface WebPushSubscription {
+  endpoint: string;
+  p256dh: string;
+  auth: string;
 }
 
 export interface RegisterDeviceTokenResponse {
@@ -1678,7 +1685,7 @@ export const DeviceTokenSummary: MessageFns<DeviceTokenSummary> = {
 };
 
 function createBaseRegisterDeviceTokenRequest(): RegisterDeviceTokenRequest {
-  return { token: "", platform: 0, expectedUserId: undefined };
+  return { token: "", platform: 0, expectedUserId: undefined, webPushSubscription: undefined };
 }
 
 export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> = {
@@ -1691,6 +1698,9 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
     }
     if (message.expectedUserId !== undefined) {
       writer.uint32(26).string(message.expectedUserId);
+    }
+    if (message.webPushSubscription !== undefined) {
+      WebPushSubscription.encode(message.webPushSubscription, writer.uint32(34).fork()).join();
     }
     return writer;
   },
@@ -1732,6 +1742,14 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
             message.expectedUserId = reader.string();
             continue;
           }
+          case 4: {
+            if (tag !== 34) {
+              break;
+            }
+
+            message.webPushSubscription = WebPushSubscription.decode(reader, reader.uint32());
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1753,6 +1771,11 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
         : isSet(object.expected_user_id)
         ? globalThis.String(object.expected_user_id)
         : undefined,
+      webPushSubscription: isSet(object.webPushSubscription)
+        ? WebPushSubscription.fromJSON(object.webPushSubscription)
+        : isSet(object.web_push_subscription)
+        ? WebPushSubscription.fromJSON(object.web_push_subscription)
+        : undefined,
     };
   },
 
@@ -1767,6 +1790,9 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
     if (message.expectedUserId !== undefined) {
       obj.expectedUserId = message.expectedUserId;
     }
+    if (message.webPushSubscription !== undefined) {
+      obj.webPushSubscription = WebPushSubscription.toJSON(message.webPushSubscription);
+    }
     return obj;
   },
 
@@ -1778,6 +1804,110 @@ export const RegisterDeviceTokenRequest: MessageFns<RegisterDeviceTokenRequest> 
     message.token = object.token ?? "";
     message.platform = object.platform ?? 0;
     message.expectedUserId = object.expectedUserId ?? undefined;
+    message.webPushSubscription = (object.webPushSubscription !== undefined && object.webPushSubscription !== null)
+      ? WebPushSubscription.fromPartial(object.webPushSubscription)
+      : undefined;
+    return message;
+  },
+};
+
+function createBaseWebPushSubscription(): WebPushSubscription {
+  return { endpoint: "", p256dh: "", auth: "" };
+}
+
+export const WebPushSubscription: MessageFns<WebPushSubscription> = {
+  encode(message: WebPushSubscription, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.endpoint !== "") {
+      writer.uint32(10).string(message.endpoint);
+    }
+    if (message.p256dh !== "") {
+      writer.uint32(18).string(message.p256dh);
+    }
+    if (message.auth !== "") {
+      writer.uint32(26).string(message.auth);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): WebPushSubscription {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseWebPushSubscription();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.endpoint = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.p256dh = reader.string();
+            continue;
+          }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.auth = reader.string();
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): WebPushSubscription {
+    return {
+      endpoint: isSet(object.endpoint) ? globalThis.String(object.endpoint) : "",
+      p256dh: isSet(object.p256dh) ? globalThis.String(object.p256dh) : "",
+      auth: isSet(object.auth) ? globalThis.String(object.auth) : "",
+    };
+  },
+
+  toJSON(message: WebPushSubscription): unknown {
+    const obj: any = {};
+    if (message.endpoint !== "") {
+      obj.endpoint = message.endpoint;
+    }
+    if (message.p256dh !== "") {
+      obj.p256dh = message.p256dh;
+    }
+    if (message.auth !== "") {
+      obj.auth = message.auth;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<WebPushSubscription>, I>>(base?: I): WebPushSubscription {
+    return WebPushSubscription.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<WebPushSubscription>, I>>(object: I): WebPushSubscription {
+    const message = createBaseWebPushSubscription();
+    message.endpoint = object.endpoint ?? "";
+    message.p256dh = object.p256dh ?? "";
+    message.auth = object.auth ?? "";
     return message;
   },
 };

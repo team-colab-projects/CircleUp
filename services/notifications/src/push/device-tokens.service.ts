@@ -1,6 +1,7 @@
 import { Inject, Injectable, Logger, OnModuleDestroy } from '@nestjs/common';
 import { GrpcAppError, isUuid, type ActorContext } from '@circleup/common';
 import { PrismaClient } from '../../generated/prisma';
+import { parseBrowserPushSubscription } from './browser-push-subscription';
 
 export type DevicePlatformValue = 'ANDROID' | 'IOS' | 'WEB';
 
@@ -58,24 +59,35 @@ export class DeviceTokensService implements OnModuleDestroy {
     if (input.expectedUserId !== undefined && input.expectedUserId !== actor.userId) {
       throw GrpcAppError.permissionDenied('The signed-in account changed. Reload and try again.', actor.requestId);
     }
-    const rawToken = typeof input.token === 'string' ? input.token.trim() : '';
-    if (!/^[A-Za-z0-9_:-]{16,4096}$/.test(rawToken) || /^[a-f0-9]{64}$/i.test(rawToken)) {
-      throw GrpcAppError.invalidArgument('An FCM registration token is required.', actor.requestId);
-    }
     const platform = parsePlatform(input.platform, actor.requestId);
+    if (platform === 'IOS') throw GrpcAppError.invalidArgument('iOS push is unavailable.', actor.requestId);
+    if (platform === 'ANDROID') {
+      if (typeof input.token !== 'string' || !/^[A-Za-z0-9_:-]{32,4096}$/.test(input.token)) {
+        throw GrpcAppError.invalidArgument('Invalid Android push token.', actor.requestId);
+      }
+      if (!process.env.FCM_PROJECT_ID?.trim()) {
+        throw GrpcAppError.failedPrecondition('Android push is not configured.', actor.requestId);
+      }
+    }
+    const { endpoint, p256dh, auth } = platform === 'WEB'
+      ? parseBrowserPushSubscription(input.webPushSubscription, actor.requestId)
+      : { endpoint: input.token as string, p256dh: null, auth: null };
+    const subscription = { webPushPublicKey: p256dh, webPushAuthSecret: auth };
 
     const record = await this.db.deviceToken.upsert({
-      where: { token: rawToken },
+      where: { token: endpoint },
       create: {
         userId: actor.userId,
-        token: rawToken,
+        token: endpoint,
         platform,
         revokedAt: null,
+        ...subscription,
       },
       update: {
         userId: actor.userId,
         platform,
         revokedAt: null,
+        ...subscription,
       },
       select: { id: true, platform: true },
     });
@@ -85,7 +97,6 @@ export class DeviceTokensService implements OnModuleDestroy {
         msg: 'device_token_registered',
         deviceTokenId: record.id,
         platform: record.platform,
-        tokenPreview: maskDeviceToken(rawToken),
         requestId: actor.requestId,
       }),
     );

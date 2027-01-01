@@ -1,191 +1,157 @@
 import { useEffect, useRef } from 'react';
 import { AppState, Platform } from 'react-native';
-import * as SecureStore from 'expo-secure-store';
+import Constants from 'expo-constants';
+import * as Store from 'expo-secure-store';
+import * as Notifications from 'expo-notifications';
+import { requestCameraPermissionsAsync } from 'expo-image-picker';
+import { requestRecordingPermissionsAsync } from 'expo-audio';
+import { requestForegroundPermissionsAsync } from 'expo-location';
 import { readPushRoute, type PushRoute } from '@circleup/circles';
-import { DevicePlatform } from '@circleup/generated/web/notifications/v1/notifications_pb';
+import { Channel, DevicePlatform } from '@circleup/generated/web/notifications/v1/notifications_pb';
 import { notificationsClient } from '../auth/grpc';
 
-const registrationKey = 'circleup.push.registration';
 const channelId = 'circleup-updates';
-type FcmSdk = typeof import('@react-native-firebase/messaging');
-type LocalNotifications = typeof import('expo-notifications');
+const tokenKey = 'circleup.android.registration';
+const permissionKey = 'circleup.permissions.v1';
+let startup: Promise<void> | undefined;
 
-function nativePush() {
-  if (Platform.OS !== 'ios' && Platform.OS !== 'android') return;
-  try {
-    const sdk: FcmSdk = require('@react-native-firebase/messaging');
-    const messaging = sdk.getMessaging();
-    const local: LocalNotifications = require('expo-notifications');
-    return { sdk, messaging, local };
-  } catch {
-    // Expo Go or a build without Firebase configuration.
-    return undefined;
-  }
+export function requestStartupPermissions() {
+  return startup ??= (async () => {
+    if (Platform.OS === 'android') {
+      await Notifications.setNotificationChannelAsync(channelId, {
+        name: 'CircleUp updates', importance: Notifications.AndroidImportance.HIGH,
+      });
+    }
+    if (await Store.getItemAsync(permissionKey)) return;
+    for (const request of [
+      () => Notifications.requestPermissionsAsync(),
+      requestCameraPermissionsAsync, requestRecordingPermissionsAsync, requestForegroundPermissionsAsync,
+    ]) {
+      await request().catch(() => undefined);
+    }
+    await Store.setItemAsync(permissionKey, 'asked');
+  })().catch(() => console.warn('Unable to initialize CircleUp permissions.'));
 }
 
-async function savedRegistration(): Promise<{ userId: string; token: string } | undefined> {
-  const raw = await SecureStore.getItemAsync(registrationKey);
-  return raw ? JSON.parse(raw) : undefined;
-}
-
-let operation = Promise.resolve();
+const options = (token: string) => ({ headers: { Authorization: 'Bearer ' + token }, timeoutMs: 6000 });
+let registration = Promise.resolve();
 let signingOut = false;
-function serialize(work: () => Promise<void>) {
-  const next = operation.then(work, work);
-  operation = next.catch(() => undefined);
-  return next;
-}
-
-async function ensureAndroidChannel(local: LocalNotifications) {
-  if (Platform.OS === 'android') {
-    await local.setNotificationChannelAsync(channelId, {
-      name: 'CircleUp updates', importance: local.AndroidImportance.HIGH,
-    });
-  }
-}
-
-function register(userId: string, accessToken: string, isCurrent = () => true) {
-  return serialize(async () => {
-    const native = nativePush();
-    if (!native || signingOut || !isCurrent()) return;
-    const { sdk, messaging, local } = native;
-    const options = { headers: { Authorization: `Bearer ${accessToken}` }, timeoutMs: 5000 };
-    const saved = await savedRegistration();
-    const permission = await local.getPermissionsAsync();
-    if (!permission.granted && permission.ios?.status !== local.IosAuthorizationStatus.PROVISIONAL) {
-      if (saved?.userId === userId) {
-        await notificationsClient.revokeDeviceToken({ token: saved.token }, options);
-        await SecureStore.deleteItemAsync(registrationKey);
-      }
-      return;
-    }
-    if (Platform.OS === 'ios' && !messaging.isDeviceRegisteredForRemoteMessages) {
-      await sdk.registerDeviceForRemoteMessages(messaging);
-    }
-    await ensureAndroidChannel(local);
-    if (saved && saved.userId !== userId) {
-      await sdk.deleteToken(messaging);
-      await local.dismissAllNotificationsAsync();
-    }
-    const token = await sdk.getToken(messaging);
-    if (signingOut || !isCurrent()) return;
-    if (saved?.userId === userId && saved.token !== token) {
-      await notificationsClient.revokeDeviceToken({ token: saved.token }, options);
-    }
-    await SecureStore.setItemAsync(registrationKey, JSON.stringify({ userId, token }));
-    await notificationsClient.registerDeviceToken({
-      token, expectedUserId: userId, platform: Platform.OS === 'ios' ? DevicePlatform.IOS : DevicePlatform.ANDROID,
-    }, options);
-  });
-}
-
-export async function enableMobilePush(userId: string, accessToken: string) {
-  const native = nativePush();
-  if (!native) throw new Error('Push requires a Firebase-configured CircleUp build on a real device.');
-  const { local } = native;
-  await ensureAndroidChannel(local);
-  const permission = await local.requestPermissionsAsync();
-  if (!permission.granted && permission.ios?.status !== local.IosAuthorizationStatus.PROVISIONAL) {
-    throw new Error('Notifications are blocked. You can enable them in device settings.');
-  }
-  await register(userId, accessToken);
-}
 
 export async function revokeMobilePush(accessToken: string) {
   signingOut = true;
-  return serialize(async () => {
-    const saved = await savedRegistration();
-    const native = nativePush();
-    if (saved) {
-      try {
-        await notificationsClient.revokeDeviceToken({ token: saved.token }, {
-          headers: { Authorization: `Bearer ${accessToken}` }, timeoutMs: 5000,
-        });
-        await native?.sdk.deleteToken(native.messaging).catch(() => undefined);
-      } catch (error) {
-        if (!native) throw error;
-        await native.sdk.deleteToken(native.messaging);
-      }
-      await SecureStore.deleteItemAsync(registrationKey);
+  try {
+    await registration;
+    const token = await Store.getItemAsync(tokenKey);
+    if (token) {
+      await notificationsClient.revokeDeviceToken({ token }, options(accessToken));
+      await Store.deleteItemAsync(tokenKey);
     }
-    await native?.local.dismissAllNotificationsAsync();
-    native?.local.clearLastNotificationResponse();
-  });
-}
-
-// Background notification messages are displayed by the OS.
-export function initializeMobilePush() {
-  const native = nativePush();
-  if (!native) return;
-  native.sdk.setBackgroundMessageHandler(native.messaging, async () => {});
-  native.local.setNotificationHandler({
-    handleNotification: async notification => {
-      const local = notification.request.content.data.circleupLocal === true;
-      return { shouldShowBanner: local, shouldShowList: local, shouldPlaySound: local, shouldSetBadge: false };
-    },
-  });
+    await Notifications.dismissAllNotificationsAsync();
+    Notifications.clearLastNotificationResponse();
+  } catch (error) {
+    signingOut = false;
+    throw error;
+  }
 }
 
 export function useMobilePush(
-  userId: string,
-  accessToken: string,
-  onOpen: (route: PushRoute) => void,
-  isVisible: (route: PushRoute) => boolean,
+  userId: string, accessToken: string, setUnread: (count: number) => void,
+  open: (route?: PushRoute) => void, visible: (route?: PushRoute) => boolean,
 ) {
-  const handlers = useRef({ onOpen, isVisible });
-  handlers.current = { onOpen, isVisible };
-  const handled = useRef(new Set<string>());
-
+  const handlers = useRef({ open, visible });
+  handlers.current = { open, visible };
   useEffect(() => {
-    const native = nativePush();
-    if (!userId || !native) return;
-    const { sdk, messaging, local } = native;
+    if (!userId) return;
     let active = true;
     signingOut = false;
-    const refresh = () => void register(userId, accessToken, () => active).catch(() => undefined);
-    const open = (data?: Record<string, unknown>) => {
-      if (!active || signingOut) return;
-      const route = readPushRoute(data, userId);
-      const id = data?.notificationId;
-      if (!route || typeof id !== 'string' || handled.current.has(id)) return;
-      if (handled.current.size >= 100) handled.current.clear();
-      handled.current.add(id);
-      handlers.current.onOpen(route);
-    };
-    const readLocalResponse = (response: ReturnType<typeof local.getLastNotificationResponse>) => {
-      if (!response || !active) return;
-      open(response.notification.request.content.data);
-      local.clearLastNotificationResponse();
-    };
-    const appState = AppState.addEventListener('change', state => { if (state === 'active') refresh(); });
-    const tokenChanged = sdk.onTokenRefresh(messaging, refresh);
-    const opened = sdk.onNotificationOpenedApp(messaging, message => open(message.data));
-    const localOpened = local.addNotificationResponseReceivedListener(readLocalResponse);
-    const received = sdk.onMessage(messaging, async message => {
-      if (!active || signingOut || AppState.currentState !== 'active' || message.data?.recipientId !== userId) return;
-      const route = readPushRoute(message.data, userId);
-      if (route?.kind === 'call' && route.expiresAt * 1000 <= Date.now()) return;
-      if (route && handlers.current.isVisible(route)) return;
-      if (!message.notification?.title) return;
-      await local.scheduleNotificationAsync({
-        identifier: typeof message.data?.notificationId === 'string' ? message.data.notificationId : undefined,
-        content: {
-          title: message.notification.title, body: message.notification.body,
-          data: { ...message.data, circleupLocal: true },
-        },
-        trigger: Platform.OS === 'android' ? { channelId } : null,
-      }).catch(() => undefined);
+    let remote = false;
+    let permitted = false;
+    let polling = false;
+    let previous: Set<string> | undefined;
+    const current = () => active && !signingOut;
+    const auth = options(accessToken);
+    Notifications.setNotificationHandler({
+      handleNotification: async notification => {
+        const data = notification.request.content.data;
+        const show = current() && data.recipientId === userId &&
+          !handlers.current.visible(readPushRoute(data, userId)) &&
+          (!data.expiresAt || Number(data.expiresAt) * 1000 > Date.now());
+        return { shouldShowBanner: show, shouldShowList: show, shouldPlaySound: show, shouldSetBadge: false };
+      },
     });
-    void sdk.getInitialNotification(messaging).then(message => open(message?.data)).catch(() => undefined);
-    readLocalResponse(local.getLastNotificationResponse());
+    const respond = (response: Notifications.NotificationResponse | null) => {
+      if (!response || !current()) return;
+      const data = response.notification.request.content.data;
+      Notifications.clearLastNotificationResponse();
+      if (data.recipientId === userId) handlers.current.open(readPushRoute(data, userId));
+    };
+    const listener = Notifications.addNotificationResponseReceivedListener(respond);
+    respond(Notifications.getLastNotificationResponse());
+
+    // Without Firebase, surface new inbox entries only while the app is active.
+    async function poll() {
+      if (!current() || !permitted || remote || polling || AppState.currentState !== 'active') return;
+      polling = true;
+      try {
+        const { items, unreadCount } = await notificationsClient.listNotifications({ page: { limit: 30 } }, auth);
+        if (!current() || remote) return;
+        setUnread(unreadCount);
+        const fresh = items.filter(item => previous && !previous.has(item.id) && !item.read);
+        if (fresh.length) {
+          const { preferences } = await notificationsClient.getPreferences({}, auth);
+          for (const item of fresh.reverse()) {
+            if (!current() || remote || AppState.currentState !== 'active') return;
+            if (preferences.some(p => p.channel === Channel.PUSH && p.category === item.category && !p.enabled)) continue;
+            const data = { ...JSON.parse(item.payloadJson || '{}'), recipientId: userId,
+              notificationId: item.id, templateKey: item.templateKey };
+            await Notifications.scheduleNotificationAsync({
+              identifier: item.id, content: { title: item.title, body: item.body, data },
+              trigger: Platform.OS === 'android' ? { channelId } : null,
+            });
+          }
+        }
+        previous = new Set(items.map(item => item.id));
+      } catch {
+        // Keep the previous cursor for the next online poll.
+      } finally { polling = false; }
+    }
+
+    function refresh() {
+      registration = registration.then(async () => {
+        await requestStartupPermissions();
+        if (!current()) return;
+        permitted = (await Notifications.getPermissionsAsync()).granted;
+        const saved = await Store.getItemAsync(tokenKey);
+        if (!permitted) {
+          if (saved) {
+            await notificationsClient.revokeDeviceToken({ token: saved }, auth);
+            await Store.deleteItemAsync(tokenKey);
+          }
+          remote = false;
+          return;
+        }
+        if (Platform.OS !== 'android' || !Constants.expoConfig?.extra?.androidPush) return;
+        const token = (await Notifications.getDevicePushTokenAsync()).data;
+        if (!current() || typeof token !== 'string') return;
+        if (saved && saved !== token) await notificationsClient.revokeDeviceToken({ token: saved }, auth);
+        await notificationsClient.registerDeviceToken({ expectedUserId: userId, token, platform: DevicePlatform.ANDROID }, auth);
+        await Store.setItemAsync(tokenKey, token);
+        remote = true;
+      }).catch(() => {
+        console.warn('Android push registration failed. Check Firebase and gateway configuration.');
+      }).finally(() => { void poll(); });
+    }
+    const changed = Notifications.addPushTokenListener(refresh);
+    const state = AppState.addEventListener('change', value => { if (value === 'active') refresh(); });
+    const timer = setInterval(() => void poll(), 8000);
     refresh();
     return () => {
       active = false;
-      appState.remove();
-      tokenChanged();
-      opened();
-      localOpened.remove();
-      received();
+      clearInterval(timer);
+      state.remove();
+      listener.remove();
+      changed.remove();
+      Notifications.setNotificationHandler(null);
     };
-  }, [userId, accessToken]);
+  }, [userId, accessToken, setUnread]);
 }

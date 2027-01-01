@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Modal, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Image } from 'expo-image';
+import { loadBatchedPhoto } from '@circleup/circles';
 import type { Photo } from '@circleup/generated/web/media/v1/media_pb';
 import { DiscordIconButton } from '../../components/discord-ui';
 import { mediaClient } from '../auth/grpc';
@@ -16,18 +18,27 @@ export function DirectPhoto({ peerId, photoId, accessToken }: {
   const [revision, retry] = useState(0);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     setFailed(false);
-    void mediaClient.getDirectPhoto({ peerId, assetId: photoId }, {
-      headers: { Authorization: `Bearer ${accessToken}` }, signal: controller.signal,
-    }).then(result => {
-      if (!controller.signal.aborted) {
-        setPhoto(result.photo);
-        setFailed(!result.photo);
-      }
-    }).catch(() => { if (!controller.signal.aborted) setFailed(true); });
-    return () => controller.abort();
-  }, [accessToken, peerId, photoId, preview, revision]);
+    void loadBatchedPhoto({
+      client: mediaClient,
+      scope: { kind: 'direct', id: peerId },
+      assetId: photoId,
+      headers: { Authorization: `Bearer ${accessToken}` },
+    })
+      .then(result => {
+        if (active) {
+          setPhoto(result);
+          setFailed(!result);
+        }
+      })
+      .catch(() => {
+        if (active) setFailed(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [accessToken, peerId, photoId, revision]);
 
   const retryPhoto = () => {
     setPhoto(undefined);
@@ -38,13 +49,27 @@ export function DirectPhoto({ peerId, photoId, accessToken }: {
       <Pressable accessibilityRole="button" accessibilityLabel="Retry loading photo" style={s.retry} onPress={retryPhoto}>
         <Text style={s.link}>Photo unavailable. Tap to retry.</Text>
       </Pressable>
-    ) : <View style={s.thumbnail}><ActivityIndicator accessibilityLabel="Loading photo" color={c.secondary} /></View>;
+    ) : (
+      <View style={s.thumbnail}>
+        <ActivityIndicator accessibilityLabel="Loading photo" color={c.secondary} />
+      </View>
+    );
   }
+
+  const thumbUri = photo.thumbnail || photo.previewUrl || photo.url;
+  const fullUri = photo.previewUrl || photo.url;
 
   return (
     <>
       <Pressable accessibilityRole="button" accessibilityLabel="Open photo" style={s.thumbnail} onPress={() => setPreview(true)}>
-        <Image accessible={false} source={{ uri: photo.thumbnail || photo.url }} style={StyleSheet.absoluteFill} onError={() => setFailed(true)} />
+        <Image
+          accessible={false}
+          source={{ uri: thumbUri }}
+          cachePolicy="memory-disk"
+          contentFit="cover"
+          style={StyleSheet.absoluteFill}
+          onError={() => setFailed(true)}
+        />
       </Pressable>
       <Modal visible={preview} presentationStyle="fullScreen" onRequestClose={() => setPreview(false)}>
         <View accessibilityViewIsModal style={s.preview}>
@@ -52,7 +77,14 @@ export function DirectPhoto({ peerId, photoId, accessToken }: {
             <Text accessibilityRole="header" style={s.title}>Photo</Text>
             <DiscordIconButton name="x" label="Close photo" onPress={() => setPreview(false)} />
           </View>
-          <Image accessibilityLabel="Shared photo" source={{ uri: photo.url }} resizeMode="contain" style={s.full} />
+          <Image
+            accessibilityLabel="Shared photo"
+            source={{ uri: fullUri }}
+            placeholder={thumbUri ? { uri: thumbUri } : undefined}
+            cachePolicy="memory-disk"
+            contentFit="contain"
+            style={s.full}
+          />
         </View>
       </Modal>
     </>

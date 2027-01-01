@@ -9,17 +9,13 @@ import { IncomingCallModal } from './incoming-call-modal';
 
 export type DirectCallTarget = { peerId: string; peerName: string; type: CallType; callId?: string };
 
-export function DirectCallLayer({
-  accessToken, userId, friends, enabled, groupCallActive, target, pushedIncoming, onConfirm, onOpen, onClose,
-}: {
+export function DirectCallLayer({ accessToken, userId, friends, enabled, groupCallActive, target, onOpen, onClose }: {
   accessToken: string;
   userId: string;
   friends: ReadonlyArray<{ userId: string; displayName: string }>;
   enabled: boolean;
   groupCallActive: boolean;
   target?: DirectCallTarget;
-  pushedIncoming?: MobileIncomingCall;
-  onConfirm: (call: MobileIncomingCall) => Promise<boolean>;
   onOpen: (call: DirectCallTarget) => void;
   onClose: () => void;
 }) {
@@ -85,12 +81,10 @@ export function DirectCallLayer({
     );
   }
 
-  const offered = pushedIncoming && !dismissed.includes(pushedIncoming.callId) ? pushedIncoming : incoming;
-  return <IncomingCallModal call={enabled && !groupCallActive ? offered : undefined}
-    onAccept={async call => {
+  return <IncomingCallModal call={enabled && !groupCallActive ? incoming : undefined}
+    onAccept={call => {
       if (!call.peerId) return;
       hide(call);
-      if (!await onConfirm(call)) return;
       onOpen({ peerId: call.peerId, peerName: call.callerLabel, type: call.type, callId: call.callId });
     }}
     onDecline={call => {

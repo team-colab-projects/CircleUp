@@ -110,6 +110,16 @@ export function renderNotificationTemplate(
       ? (rawPayload as Record<string, unknown>)
       : {};
   const template = NOTIFICATION_TEMPLATES[templateKey];
+  if (templateKey === 'chat.message.saved') {
+    const clean = (value: unknown) => typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : '';
+    const sender = clean(payload.senderName);
+    const group = clean(payload.groupName);
+    return {
+      title: [sender, group].filter(Boolean).join(' · ') || template.title,
+      body: clean(payload.preview) || template.body,
+      category: template.category,
+    };
+  }
   if (!template) {
     return {
       title: 'CircleUp notification',

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RsvpResponse, type EventItem } from '@circleup/generated/web/events/v1/events_pb';
 import { local, time } from './api';
+import { useCachedValue } from './cache';
+import { eventsKey } from './prefetch';
+import type { ListEventsResponse } from '@circleup/generated/web/events/v1/events_pb';
 import { useCircle, useAction } from './ui';
 
 type Event = Omit<EventItem, '$typeName' | 'startsAt' | 'endsAt'> & {
@@ -43,10 +46,12 @@ export function Events({ active = true }: { active?: boolean }) {
   const { ui, api, group, demo, pollEvent, clearPollEvent, onEventCall } = useCircle();
   const { Label, Box, Button, Field, DateBadge } = ui;
   const { run, pending, status } = useAction(ui);
+  const key = eventsKey(group.groupId);
+  const { value: cached, cache } = useCachedValue<ListEventsResponse>(key);
   const [filter, setFilter] = useState<Filter>('Upcoming');
   const [draft, setDraft] = useState<Draft | null>(null);
   const [items, setItems] = useState<Event[]>(() => {
-    if (!demo) return [];
+    if (!demo) return cached?.events ?? [];
     const event = draftFor();
     return [{
       eventId: 'demo', title: 'Breakfast before the drive', description: 'Meet at the main entrance.',
@@ -54,9 +59,9 @@ export function Events({ active = true }: { active?: boolean }) {
       status: 'SCHEDULED', myRsvp: RsvpResponse.UNSPECIFIED, goingCount: 0, maybeCount: 0, canManage: true,
     }];
   });
-  const [cursor, setCursor] = useState('');
-  const [loaded, setLoaded] = useState(demo);
-  const [loading, setLoading] = useState(!demo);
+  const [cursor, setCursor] = useState(cached?.cursor ?? '');
+  const [loaded, setLoaded] = useState(demo || Boolean(cached));
+  const [loading, setLoading] = useState(!demo && !cached);
   const [loadError, setLoadError] = useState(false);
   const [now, setNow] = useState(Date.now);
   const [placesOpen, setPlacesOpen] = useState(false);
@@ -69,7 +74,8 @@ export function Events({ active = true }: { active?: boolean }) {
     setLoading(true);
     setLoadError(false);
     try {
-      const data = await api.events.listEvents({ groupId: group.groupId, cursor: page }, { ...api.read, signal });
+      const request = () => api.events.listEvents({ groupId: group.groupId, cursor: page }, { ...api.read, signal });
+      const data = !page && cache ? await cache.fetch(key, request) : await request();
       if (signal?.aborted) return;
       setItems(previous => {
         const merged = new Map((page ? previous : []).map(event => [event.eventId, event]));
@@ -84,8 +90,11 @@ export function Events({ active = true }: { active?: boolean }) {
     } finally {
       if (!signal?.aborted) setLoading(false);
     }
-  }, [api, demo, group.groupId]);
+  }, [api, demo, group.groupId, cache, key]);
 
+  useEffect(() => {
+    if (cached) { setItems(cached.events); setCursor(cached.cursor); setLoaded(true); }
+  }, [cached]);
   useEffect(() => {
     const controller = new AbortController();
     void load('', controller.signal);

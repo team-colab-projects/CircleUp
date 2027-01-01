@@ -21,17 +21,16 @@ export interface OsmTileMarker {
   initials: string;
 }
 
-export interface OsmTileFocusTarget {
-  id: string;
-  nonce: number;
-}
+export type OsmTileFocusTarget =
+  | { id: string; nonce: number }
+  | { latitude: number; longitude: number; automatic: boolean };
 
 const TILE_SIZE = 256;
 const MIN_ZOOM = 2;
 const MAX_ZOOM = 18;
-const DEFAULT_LAT = 13.0827;
-const DEFAULT_LNG = 80.2707;
-const DEFAULT_ZOOM = 12;
+const DEFAULT_LAT = 0;
+const DEFAULT_LNG = 0;
+const DEFAULT_ZOOM = MIN_ZOOM;
 const OSM_USER_AGENT = 'CircleUp/1.0';
 
 function clampLat(lat: number): number {
@@ -112,12 +111,14 @@ function computeFitView(
 
 export function OsmTileMap({
   markers,
+  onMapTouch,
   fitAllSignal = 0,
   focusTarget,
   liveCount = 0,
   pinCount = 0,
 }: {
   markers: OsmTileMarker[];
+  onMapTouch: (active: boolean) => void;
   fitAllSignal?: number;
   focusTarget?: OsmTileFocusTarget;
   liveCount?: number;
@@ -134,7 +135,8 @@ export function OsmTileMap({
   const zoomRef = useRef(zoom);
   const markersRef = useRef(markers);
   const sizeRef = useRef(size);
-  const prevSignatureRef = useRef('');
+  const interacted = useRef(false);
+  useEffect(() => () => onMapTouch(false), [onMapTouch]);
 
   centerRef.current = center;
   zoomRef.current = zoom;
@@ -145,11 +147,13 @@ export function OsmTileMap({
     () =>
       PanResponder.create({
         onStartShouldSetPanResponder: () => false,
-        onMoveShouldSetPanResponder: (_evt, g) => Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4,
+        onPanResponderTerminationRequest: () => false,
+        onMoveShouldSetPanResponderCapture: (_evt, g) => Math.abs(g.dx) > 4 || Math.abs(g.dy) > 4,
         onPanResponderMove: (_evt, g) => {
           setPanDelta({ dx: g.dx, dy: g.dy });
         },
         onPanResponderRelease: (_evt, g) => {
+          onMapTouch(false);
           const z = zoomRef.current;
           const nextWorldX = lngToWorldX(centerRef.current.lng, z) - g.dx;
           const nextWorldY = latToWorldY(centerRef.current.lat, z) - g.dy;
@@ -161,10 +165,11 @@ export function OsmTileMap({
           setPanDelta({ dx: 0, dy: 0 });
         },
         onPanResponderTerminate: () => {
+          onMapTouch(false);
           setPanDelta({ dx: 0, dy: 0 });
         },
       }),
-    [],
+    [onMapTouch],
   );
 
   const fitAll = useCallback(() => {
@@ -174,30 +179,26 @@ export function OsmTileMap({
     setPanDelta({ dx: 0, dy: 0 });
   }, []);
 
-  // Auto-fit when marker IDs change.
+  // Fit the first data set only. Polling must not reset a user-selected view.
   useEffect(() => {
-    const signature = markers
-      .map(m => m.id)
-      .sort()
-      .join('|');
-    if (signature && signature !== prevSignatureRef.current) {
-      const view = computeFitView(markers, size.width, size.height);
-      setCenter({ lat: view.lat, lng: view.lng });
-      setZoom(view.zoom);
-      prevSignatureRef.current = signature;
-    } else if (!signature) {
-      prevSignatureRef.current = '';
-    }
-  }, [markers, size.height, size.width]);
+    if (!interacted.current && markers.length && !focusTarget) fitAll();
+  }, [markers, fitAll, focusTarget, size.height, size.width]);
 
   // Explicit "Fit all" trigger.
   useEffect(() => {
-    if (fitAllSignal > 0) fitAll();
+    if (fitAllSignal > 0) { interacted.current = true; fitAll(); }
   }, [fitAll, fitAllSignal]);
 
   // Explicit focus trigger.
   useEffect(() => {
     if (!focusTarget) return;
+    if ('latitude' in focusTarget) {
+      if (focusTarget.automatic && interacted.current) return;
+      setSelectedId(undefined);
+      setCenter({ lat: clampLat(focusTarget.latitude), lng: wrapLng(focusTarget.longitude) });
+      setZoom(16);
+      return;
+    }
     const match = markersRef.current.find(m => m.id === focusTarget.id);
     if (!match) return;
     setSelectedId(match.id);
@@ -247,7 +248,11 @@ export function OsmTileMap({
 
   return (
     <View style={mapStyles.wrapper}>
-      <View style={mapStyles.viewport} onLayout={onLayout} {...panResponder.panHandlers}>
+      <View style={mapStyles.viewport} onLayout={onLayout}
+        onTouchStart={() => { interacted.current = true; onMapTouch(true); }}
+        onTouchEnd={event => { if (!event.nativeEvent.touches.length) onMapTouch(false); }}
+        onTouchCancel={() => onMapTouch(false)}
+        {...panResponder.panHandlers}>
         {tiles.map(tile => (
           <Image
             key={tile.key}

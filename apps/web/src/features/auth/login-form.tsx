@@ -1,5 +1,6 @@
 'use client';
 
+import { clearCircleCache } from '@circleup/circles';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Code, ConnectError } from '@connectrpc/connect';
 import { browserSessionClient } from './grpc';
@@ -104,6 +105,7 @@ export function LoginForm() {
         email={email}
         onSignOut={() => {
           clearWorkspaceState();
+          void clearCircleCache();
           setSignedIn(false);
           setEmail('');
         }}

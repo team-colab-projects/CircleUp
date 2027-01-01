@@ -14,8 +14,9 @@ import {
 } from 'react-native';
 import { randomUUID } from 'expo-crypto';
 import { ConnectError } from '@connectrpc/connect';
-import { groupInviteToken, previewMessageBody, retainUnchangedMessages } from '@circleup/circles';
+import { groupInviteToken, previewMessageBody, useConversation } from '@circleup/circles';
 import type { ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
+import { fetch as expoFetch } from 'expo/fetch';
 import { groupsClient, mediaClient } from '../auth/grpc';
 import { pickMedia } from '../groups/pick-media';
 import { DirectPhoto } from './direct-photo';
@@ -84,15 +85,32 @@ export function DirectChat({
   onMessageSent?: () => void;
   onPressProfile?: (target: { userId: string; displayName: string; isMe: boolean }) => void;
 }) {
-  const [messages, setMessages] = useState<ChatEntry[]>([]);
-  const [more, setMore] = useState(false);
-  const [pages, setPages] = useState(1);
-  const [loading, setLoading] = useState(true);
+  const fetchPage = useCallback(
+    (before: string, signal?: AbortSignal, after?: string) =>
+      groupsClient.listDirectMessages(
+        { peerId, before, after: after ?? '' },
+        { headers: { Authorization: `Bearer ${accessToken}` }, signal },
+      ),
+    [peerId, accessToken],
+  );
+  const realtime = useMemo(
+    () => ({
+      baseUrl: process.env.EXPO_PUBLIC_GRPC_URL ?? 'http://localhost:3000',
+      token: accessToken,
+      fetcher: expoFetch as unknown as typeof globalThis.fetch,
+    }),
+    [accessToken],
+  );
+  const { messages, more, loading, load, loadOlder, patch, problem: loadError } = useConversation(
+    'direct',
+    peerId,
+    fetchPage,
+    realtime,
+  );
   const [busy, setBusy] = useState(false);
   const [draft, setDraft] = useState('');
   const [target, setTarget] = useState<{ kind: 'reply' | 'edit'; message: ChatEntry }>();
   const [error, setError] = useState('');
-  const [loadError, setLoadError] = useState('');
   const [attachment, setAttachment] = useState<Attachment>();
   const [picking, setPicking] = useState(false);
   const [sendingPhoto, setSendingPhoto] = useState(false);
@@ -102,55 +120,6 @@ export function DirectChat({
   const [menuMessage, setMenuMessage] = useState<ChatEntry>();
   const list = useRef<FlatList<DmRow>>(null);
   const retryRef = useRef<{ id: string; body: string; photoId?: string; replyTo?: string } | undefined>(undefined);
-
-  const load = useCallback(
-    async (signal?: AbortSignal) => {
-      try {
-        const headers = { Authorization: `Bearer ${accessToken}` };
-        let before = '';
-        let hasMore = false;
-        let all: ChatEntry[] = [];
-        for (let i = 0; i < pages; i += 1) {
-          const res = await groupsClient.listDirectMessages(
-            { peerId, before },
-            { headers, signal },
-          );
-          all = [...res.messages, ...all];
-          hasMore = res.more;
-          if (!hasMore || !res.messages[0]) break;
-          before = res.messages[0].messageId;
-        }
-        if (signal?.aborted) return;
-        setMessages(previous => retainUnchangedMessages(previous, all));
-        setMore(hasMore);
-        setLoadError('');
-      } catch (reason) {
-        if (!signal?.aborted) {
-          setLoadError(ConnectError.from(reason).rawMessage || 'Unable to load direct messages.');
-        }
-      } finally {
-        if (!signal?.aborted) setLoading(false);
-      }
-    },
-    [accessToken, peerId, pages],
-  );
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = async () => {
-      await load(controller.signal);
-      if (!controller.signal.aborted) {
-        timer = setTimeout(() => void tick(), 3000);
-      }
-    };
-    void tick();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [load]);
 
   async function attachPhoto() {
     if (picking || sending.current) return;
@@ -202,7 +171,7 @@ export function DirectChat({
     try {
       await groupsClient.deleteDirectMessage({ peerId, messageId }, { headers: { Authorization: 'Bearer ' + accessToken } });
       if (target?.message.messageId === messageId) cancelAction();
-      await load();
+      patch(rows => rows.filter(row => row.messageId !== messageId));
       onMessageSent?.();
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage || 'Unable to delete message.');
@@ -224,7 +193,7 @@ export function DirectChat({
         await groupsClient.editDirectMessage({ peerId, messageId: target.message.messageId, body: rawBody }, { headers: { Authorization: 'Bearer ' + accessToken } });
         setTarget(undefined);
         setDraft('');
-        await load();
+        patch(rows => rows.map(row => row.messageId === target.message.messageId ? { ...row, body: rawBody, edited: true } : row));
         onMessageSent?.();
         return;
       }
@@ -257,14 +226,15 @@ export function DirectChat({
       if (!retryRef.current || retryRef.current.replyTo !== replyTo || retryRef.current.body !== body || retryRef.current.photoId !== photoId) {
         retryRef.current = { id: randomUUID(), body, photoId, replyTo };
       }
-      await groupsClient.sendDirectMessage({ peerId, messageId: retryRef.current.id, body, photoId, replyTo }, { headers });
+      const sent = await groupsClient.sendDirectMessage({ peerId, messageId: retryRef.current.id, body, photoId, replyTo }, { headers });
+      patch(rows => rows.some(row => row.messageId === sent.messageId) ? rows : [...rows, { $typeName: "groups.v1.ChatEntry", messageId: sent.messageId, author: "You", authorId: "", body, createdAt: new Date().toISOString(), edited: false, mine: true, canDelete: true, replyTo: replyTo ?? "", quote: target?.message.body.slice(0, 120) ?? "", photoId }]);
       retryRef.current = undefined;
       setTarget(undefined);
       setDraft('');
       setAttachment(undefined);
       setInputHeight(40);
       list.current?.scrollToOffset({ offset: 0, animated: true });
-      await load();
+      void load();
       onMessageSent?.();
     } catch (reason) {
       setError(ConnectError.from(reason).rawMessage || 'Unable to send message.');
@@ -312,8 +282,7 @@ export function DirectChat({
                 accessibilityRole="button"
                 disabled={loading}
                 onPress={() => {
-                  setLoading(true);
-                  setPages(n => n + 1);
+                  void loadOlder();
                 }}
                 style={s.loadOlderBtn}
               >

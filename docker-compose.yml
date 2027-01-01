@@ -33,7 +33,7 @@ services:
     environment:
       FLOCI_STORAGE_MODE: persistent
       FLOCI_STORAGE_PERSISTENT_PATH: /app/data
-      FLOCI_SECURITY_EXTRA_CORS_ALLOWED_ORIGINS: http://localhost:3001,http://localhost:3002,http://192.168.1.8:3001,http://192.168.1.8:3002
+      FLOCI_SECURITY_EXTRA_CORS_ALLOWED_ORIGINS: http://localhost:3001,http://localhost:3002,http://${LIVEKIT_NODE_IP:-192.168.1.8}:3001,http://${LIVEKIT_NODE_IP:-192.168.1.8}:3002
       FLOCI_SECURITY_EXTRA_CORS_ALLOWED_HEADERS: content-type,x-amz-acl,x-amz-meta-*
       AWS_ACCESS_KEY_ID: ${AWS_ACCESS_KEY_ID:-circleup_dev}
       AWS_SECRET_ACCESS_KEY: ${AWS_SECRET_ACCESS_KEY:-circleup_dev_storage}

@@ -18,6 +18,9 @@ export interface EventPayloads {
     senderId: UUID;
     groupId?: UUID;
     recipientIds: UUID[];
+    senderName?: string;
+    groupName?: string;
+    preview?: string;
   };
 }
 
@@ -201,6 +204,9 @@ export function validateEventPayload<K extends DomainEventName>(
     case 'chat.message.saved':
       if (!isUuid(payload.messageId) || !isUuid(payload.senderId)) return 'Invalid chat message or sender ID.';
       if (payload.groupId !== undefined && !isUuid(payload.groupId)) return 'Invalid group ID.';
+      for (const key of ['senderName', 'groupName', 'preview']) {
+        if (payload[key] !== undefined && !isNonEmptyString(payload[key], 400)) return 'Invalid chat preview.';
+      }
       if (!Array.isArray(payload.recipientIds) || !payload.recipientIds.every(isUuid) ||
           (payload.groupId === undefined && payload.recipientIds.length !== 1)) return 'Invalid chat recipients.';
       return null;

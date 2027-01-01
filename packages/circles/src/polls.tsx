@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { local, time } from './api';
+import { useCircleCache } from './cache';
+import { pollIdsKey, pollKey } from './prefetch';
 import { useCircle, useAction } from './ui';
 type Result = {
   question: string;
@@ -19,32 +21,67 @@ export function Polls() {
     } = useCircle(),
     { Box, Label, Button, Field } = ui;
   const { run, pending, status } = useAction(ui);
+  const cache = useCircleCache();
   const [question, ask] = useState(''),
     [options, set] = useState(['', '']),
     [end, until] = useState(local(Date.now() + 86400000));
   const [creating, createMode] = useState(false);
   const [pollId, select] = useState(demo ? 'sample' : ''),
     [code, type] = useState(''),
-    [rows, show] = useState<Record<string, Result>>(
-      demo
-        ? {
-            sample: {
-              question: 'Where should we go on Sunday?',
-              options: ['Ooty', 'Coonoor', 'Valparai'],
-              counts: [1, 1, 0],
-              winner: '',
-              closed: false,
-              tie: false,
-            },
-          }
-        : {},
-    );
+    [rows, show] = useState<Record<string, Result>>(() => {
+      if (demo) {
+        return {
+          sample: {
+            question: 'Where should we go on Sunday?',
+            options: ['Ooty', 'Coonoor', 'Valparai'],
+            counts: [1, 1, 0],
+            winner: '',
+            closed: false,
+            tie: false,
+          },
+        };
+      }
+      const ids = cache?.read<string[]>(pollIdsKey(groupId)) ?? [];
+      const hydrated: Record<string, Result> = {};
+      for (const id of ids) {
+        const result = cache?.read<Result>(pollKey(groupId, id));
+        if (result) hydrated[id] = result;
+      }
+      return hydrated;
+    });
   const [votes, vote] = useState<Record<string, number>>({}),
     [error, fail] = useState('');
   const current = rows[pollId];
+
+  function storePoll(id: string, result: Result) {
+    show(old => ({ ...old, [id]: result }));
+    if (demo || !cache) return;
+    cache.put(pollKey(groupId, id), result);
+    const known = cache.read<string[]>(pollIdsKey(groupId)) ?? [];
+    if (!known.includes(id)) {
+      cache.put(pollIdsKey(groupId), [id, ...known].slice(0, 25));
+    }
+  }
+
+  useEffect(() => {
+    if (demo || !cache) return;
+    const ids = cache.read<string[]>(pollIdsKey(groupId)) ?? [];
+    if (!ids.length) return;
+    const next: Record<string, Result> = {};
+    for (const id of ids) {
+      const cached = cache.read<Result>(pollKey(groupId, id));
+      if (cached) next[id] = cached;
+    }
+    if (Object.keys(next).length) {
+      show(old => ({ ...next, ...old }));
+    }
+  }, [cache, demo, groupId]);
+
   async function read(id: string) {
-    const r = await api.polls.getResults({ pollId: id }, api.read);
-    show((old) => ({ ...old, [id]: r }));
+    const r = cache
+      ? await cache.fetch(pollKey(groupId, id), () => api.polls.getResults({ pollId: id }, api.read))
+      : await api.polls.getResults({ pollId: id }, api.read);
+    storePoll(id, r);
     select(id);
   }
   useEffect(() => {
@@ -59,7 +96,7 @@ export function Polls() {
           { ...api.read, signal: controller.signal },
         );
         if (!controller.signal.aborted) {
-          show((old) => ({ ...old, [pollId]: r }));
+          storePoll(pollId, r);
           fail('');
           if (!r.closed) timer = setTimeout(watch, 4000);
         }
@@ -98,16 +135,13 @@ export function Polls() {
       ? String(Date.now())
       : (await api.write('poll', data, (o) => api.polls.createPoll(data, o)))
           .pollId;
-    show((old) => ({
-      ...old,
-      [id]: {
-        ...data,
-        closed: false,
-        counts: choices.map(() => 0),
-        winner: '',
-        tie: false,
-      },
-    }));
+    storePoll(id, {
+      ...data,
+      closed: false,
+      counts: choices.map(() => 0),
+      winner: '',
+      tie: false,
+    });
     select(id);
     createMode(false);
     ask('');

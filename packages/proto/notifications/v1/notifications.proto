@@ -82,6 +82,12 @@ message RegisterDeviceTokenRequest {
   string token = 1;
   DevicePlatform platform = 2;
   optional string expected_user_id = 3;
+  WebPushSubscription web_push_subscription = 4;
+}
+message WebPushSubscription {
+  string endpoint = 1;
+  string p256dh = 2;
+  string auth = 3;
 }
 message RegisterDeviceTokenResponse {
   string device_token_id = 1;

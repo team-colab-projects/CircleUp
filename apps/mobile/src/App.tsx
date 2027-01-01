@@ -1,8 +1,11 @@
+import { useEffect } from 'react';
+import { requestStartupPermissions } from './features/notifications/mobile-push';
 import { Platform, StatusBar, View } from 'react-native';
 import { LoginScreen } from './features/auth/login-screen';
 import { mobileColors } from './features/mobile-styles';
 
 export default function App() {
+  useEffect(() => { void requestStartupPermissions(); }, []);
   return (
     <View
       style={{

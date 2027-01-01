@@ -22,6 +22,7 @@ import { createAuthInterceptor } from './auth/auth-guard';
 import { createAuthRoutes } from './auth/auth-rpc';
 import { createNotificationsRoutes } from './notifications/notifications-rpc';
 import { albumStorage } from './media/album-storage';
+import { createChatEventsMiddleware } from './chat/chat-events';
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
   app.enableShutdownHooks();
@@ -30,6 +31,8 @@ async function bootstrap() {
   app.enableCors({ origin: (origin: string | undefined, callback: (error: Error | null, allowed: boolean) => void) => callback(null, Boolean(origin && allowedOrigins.has(origin))), credentials: true, methods: [...cors.allowedMethods, ...(storageOrigin ? ['GET', 'PUT'] : [])], allowedHeaders: [...cors.allowedHeaders, REQUEST_ID_HEADER, IDEMPOTENCY_KEY_HEADER], exposedHeaders: [...cors.exposedHeaders, REQUEST_ID_HEADER] });
   if (storageOrigin) app.use(albumStorage(storageOrigin, process.env.MEDIA_BUCKET || 'circleup-media'));
   const core = app.get<ClientGrpc>(CORE_GRPC);
+  const chatEvents = createChatEventsMiddleware(core, allowedOrigins);
+  app.use(chatEvents.middleware);
   const notifications = app.get<ClientGrpc>(NOTIFICATIONS_GRPC);
   const authRoutes = createAuthRoutes(core, allowedOrigins);
   const notificationsRoutes = createNotificationsRoutes(notifications);
@@ -56,7 +59,10 @@ async function bootstrap() {
   });
   const native = createServer(handler);
   native.listen(portEnv('GATEWAY_GRPC_PORT', DEFAULT_SERVICE_PORTS.gatewayGrpc));
-  app.getHttpServer().once('close', () => native.close());
+  app.getHttpServer().once('close', () => {
+    native.close();
+    void chatEvents.close();
+  });
   await app.listen(portEnv('PORT', DEFAULT_SERVICE_PORTS.gatewayHttp));
 }
 void bootstrap();

@@ -78,6 +78,8 @@ export function activityRoutes(
       'ListAlbums',
       'GetDirectPhoto',
       'GetGroupPhoto',
+      'BatchGetDirectPhotos',
+      'BatchGetGroupPhotos',
       'DeletePhoto',
       'CreateAlbum',
       'SetCover',

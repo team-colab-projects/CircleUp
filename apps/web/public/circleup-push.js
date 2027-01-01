@@ -43,7 +43,7 @@ self.addEventListener('push', event => {
       .map(client => askClient(client, 'circleup-push-visible', data)));
     if (suppressed.some(Boolean) || !await ownsPush(data)) return;
     await self.registration.showNotification(data.title, {
-      body: data.body, data, tag: data.notificationId, icon: '/favicon.ico',
+      body: data.body, data, tag: data.notificationId, icon: '/circleup-icon.png',
     });
   })());
 });

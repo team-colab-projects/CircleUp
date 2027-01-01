@@ -204,6 +204,7 @@ message UpdateGroupStateResponse {
 message ListMessagesRequest {
   string group_id = 1;
   string before = 2;
+  string after = 3;
 }
 message ListMessagesResponse {
   repeated ChatEntry messages = 1;
@@ -290,6 +291,7 @@ message ListSocialOverviewResponse {
 message ListDirectMessagesRequest {
   string peer_id = 1;
   string before = 2;
+  string after = 3;
 }
 message ListDirectMessagesResponse {
   repeated ChatEntry messages = 1;

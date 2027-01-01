@@ -1,25 +1,42 @@
-# Push delivery setup and device verification
+# CircleUp notifications
 
-Apply the core Prisma migrations and run core and notifications with `EVENT_BUS_ENABLED=true` and the same Redis URL and event prefix. Use persistent Redis in deployment. Set `NODE_ENV=production` and `FCM_PROJECT_ID` on notifications. Enable the Firebase Cloud Messaging API and grant the runtime service identity permission to send messages in that project. The service uses Google Application Default Credentials and refreshes access tokens automatically. For local development without a project ID, the mock logs accepted sends without delivering to devices.
+CircleUp sends standard Web Push using its own VAPID keys and the browser's subscription. It does not require a Firebase project, API credentials, or SDK. Chrome and other browsers choose their own delivery services.
 
-## Client configuration
+## Configure
 
-- **Web:** Set the `NEXT_PUBLIC_FIREBASE_*` variables shown in `apps/web/.env.example` in `apps/web/.env.local` using the Firebase web app configuration and public Web Push (VAPID) key. Restart the Next.js dev server after changing them; deployed builds must be rebuilt with those variables set. On the development machine, `http://localhost:3001` is a secure context for browser push. On a LAN IP or a deployed host, serve both the app and its gateway over HTTPS. In Profile settings → Notifications, select **Enable notifications**. The service worker is served from `/circleup-push.js`.
-- **iOS and Android:** Register the native app ID `app.circleup.mobile` for each platform in the same Firebase project. Supply the native client files using `FIREBASE_ANDROID_GOOGLE_SERVICES_FILE` and `FIREBASE_IOS_GOOGLE_SERVICES_FILE`. For iOS, enable Push Notifications in the Apple app identifier and upload an APNs key to Firebase. Run `pnpm --filter @circleup/mobile exec expo prebuild --platform android` (or `--platform ios` on macOS) to apply the native config, then build and install the development client on a real device with `pnpm --filter @circleup/mobile android --device` or `pnpm --filter @circleup/mobile ios --device`. Run Metro with `--dev-client`, use a gateway reachable from the device, then select **Enable notifications** from Profile settings. Both platforms send Firebase registration tokens to the backend.
+1. Apply the core and notifications database migrations. Set `EVENT_BUS_ENABLED=true` in both services and use the same Redis URL and event prefix.
+2. Generate a VAPID key pair once with `pnpm --filter @circleup/notifications exec web-push generate-vapid-keys`. Keep the same pair across restarts. Store the private key only in the notifications server environment.
+3. In `services/notifications/.env`, set `WEB_PUSH_VAPID_PUBLIC_KEY`, `WEB_PUSH_VAPID_PRIVATE_KEY`, and `WEB_PUSH_VAPID_SUBJECT` (a `mailto:` or HTTPS contact URI). In `apps/web/.env.local`, set `NEXT_PUBLIC_WEB_PUSH_VAPID_PUBLIC_KEY` to the matching public key.
+4. Restart the notifications and web services. Use `http://localhost:3001` on the dev machine or HTTPS on a LAN or deployed host. For HTTPS, serve the gateway over HTTPS as well. In Profile settings → Notifications, select **Enable notifications**.
 
-Expo SDK 54 uses React Native 0.81. Keep the two `@react-native-firebase` dependencies on the pinned version in `apps/mobile/package.json`; 27.2.0 fails the Android Kotlin build. When running Gradle directly for a release APK, set `NODE_ENV=production` for Expo's config task.
+Existing token-based installations must register a new browser subscription. The browser button shows **Notifications enabled** after successful registration.
 
-## Device verification
+## Android
 
-Use two accounts in the same circle and as accepted friends. Run on a supported desktop browser, Android, and iOS:
+The first launch requests notifications, camera, microphone and foreground location. Background location stays tied to active sharing. Without Firebase, signed-in foreground clients check the inbox every eight seconds and post local alerts for new, unmuted items. The first successful poll establishes a baseline.
 
-| Scenario | Expected result |
-|---|---|
-| Deny permission, then sign in again | No repeated prompt on sign-in and no new registration. The explicit action reports that permission is blocked. |
-| Send a DM or circle message while the recipient is viewing that chat | The message appears in the chat without an extra alert. |
-| Send while the recipient is elsewhere, app backgrounded, or app closed | One generic **New message** alert; tapping opens that exact chat after session restoration. |
-| Retry the same message ID; edit or delete; mute Messages; block a member | No additional push for the retry, edit, or delete; no push to muted users or blocked group recipients. |
-| Start a direct call while the recipient is active | A single in-app ring with Accept and Decline. |
-| Start a direct call with the app backgrounded or closed | A short-lived alert. Opening it while ringing shows the in-app Accept and Decline actions. After the caller hangs up or the ring expires, the tap cannot offer Accept for that call. |
-| Sign out and sign in as a different account on the same installation | The old account no longer delivers to that installation; stale taps do not open chats or calls for the new account. |
-| One device succeeds and another gets a transient FCM error | The failed device is retried; the accepted delivery is not sent again. |
+For background delivery, register Android package `app.circleup.mobile` with Firebase and put the matching `google-services.json` in `apps/mobile/` before prebuild. On the notifications server set `FCM_PROJECT_ID` and `GOOGLE_APPLICATION_CREDENTIALS` (path to a server-only service account file with FCM send access), or use Application Default Credentials for that project. For local development, save the server key as `services/notifications/secrets/firebase-admin.json` (Git-ignored) and set `GOOGLE_APPLICATION_CREDENTIALS=./secrets/firebase-admin.json` when running from the notifications service directory. Keep the key out of mobile and web builds. Enable the Firebase Cloud Messaging HTTP v1 API. Restart the core, web and notifications services after rebuilding shared packages.
+
+Run from the project root in PowerShell.
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm --filter @circleup/common build
+pnpm --filter @circleup/mobile exec expo prebuild --platform android --no-install
+Set-Location apps/mobile/android
+.\gradlew.bat assembleRelease
+adb install -r app/build/outputs/apk/release/app-release.apk
+```
+
+Sign in on the rebuilt app and allow notifications. Send a new DM from another account with the app in the background. Tap the alert and verify the conversation opens. Test muted messages and sign-out as well. iOS uses the foreground fallback only.
+
+New chat events include the sender, group name when applicable and up to 180 characters of message text. These previews travel through the event queue and notification inbox and may appear on lock screens.
+
+## Verify
+
+- Deny notification permission; signing in again should not prompt. The explicit Enable action explains how to unblock it.
+- Send a DM or group message while the recipient is viewing that chat. There should be no additional notification.
+- With the tab hidden or closed, send a message and verify the sender, group (when applicable) and message preview. Tap it to open the right chat.
+- Start a direct call. A foreground user should see the existing ring. A background notification tap should show Accept only while the call is still ringing.
+- Sign out and switch accounts in the browser. Old account notifications should no longer display or open a conversation.
+- Retry a message ID, edit or delete a message, or mute Messages. No additional push should arrive.

@@ -3,6 +3,7 @@ import { GrpcAppError, type ActorContext } from '@circleup/common';
 import { PrismaClient, Prisma } from '../../generated/prisma';
 import { parseUuid } from './groups.types';
 import { enqueueChatNotification } from './chat-notification-outbox';
+import { publishChatEvent } from './chat-events';
 
 type Input = Record<string, unknown>;
 const DM_PAGE_SIZE = 50;
@@ -252,21 +253,36 @@ export class SocialService {
   async listDirectMessages(input: Input, actor: ActorContext) {
     const peerId = parseUuid(input.peerId, 'peerId', actor.requestId);
     const before = input.before ? parseUuid(input.before, 'before', actor.requestId) : undefined;
+    const after = input.after ? parseUuid(input.after, 'after', actor.requestId) : undefined;
+    if (before && after) {
+      throw GrpcAppError.invalidArgument('Use either before or after cursor.', actor.requestId);
+    }
     const key = pairKey(actor.userId, peerId);
 
     return this.db.$transaction(async tx => {
       await this.assertAcceptedFriend(tx, actor.userId, peerId, actor.requestId);
-      const cursor = before ? await tx.directMessage.findFirst({ where: { pairKey: key, id: before } }) : null;
-      if (before && !cursor) {
+      const cursor = before
+        ? await tx.directMessage.findFirst({ where: { pairKey: key, id: before } })
+        : after
+          ? await tx.directMessage.findFirst({ where: { pairKey: key, id: after } })
+          : null;
+      if ((before || after) && !cursor) {
         throw GrpcAppError.invalidArgument('Invalid history cursor.', actor.requestId);
       }
-      const rows = await tx.directMessage.findMany({
-        where: { pairKey: key, deletedAt: null, sequence: cursor ? { lt: cursor.sequence } : undefined },
-        orderBy: { sequence: 'desc' },
-        take: DM_PAGE_SIZE + 1,
-        include: { sender: { select: { profile: { select: { displayName: true } } } } },
-      });
-      const page = rows.slice(0, DM_PAGE_SIZE).reverse();
+      const rows = after && cursor
+        ? await tx.directMessage.findMany({
+            where: { pairKey: key, deletedAt: null, sequence: { gt: cursor.sequence } },
+            orderBy: { sequence: 'asc' },
+            take: DM_PAGE_SIZE + 1,
+            include: { sender: { select: { profile: { select: { displayName: true } } } } },
+          })
+        : await tx.directMessage.findMany({
+            where: { pairKey: key, deletedAt: null, sequence: cursor ? { lt: cursor.sequence } : undefined },
+            orderBy: { sequence: 'desc' },
+            take: DM_PAGE_SIZE + 1,
+            include: { sender: { select: { profile: { select: { displayName: true } } } } },
+          });
+      const page = after ? rows.slice(0, DM_PAGE_SIZE) : rows.slice(0, DM_PAGE_SIZE).reverse();
       const replyIds = page.flatMap(row => row.replyTo ? [row.replyTo] : []);
       const parents = replyIds.length ? await tx.directMessage.findMany({
         where: { pairKey: key, deletedAt: null, id: { in: replyIds } },
@@ -302,7 +318,7 @@ export class SocialService {
     }
     const key = pairKey(actor.userId, peerId);
 
-    return this.db.$transaction(async tx => {
+    const result = await this.db.$transaction(async tx => {
       await this.assertAcceptedFriend(tx, actor.userId, peerId, actor.requestId);
       const existing = await tx.directMessage.findUnique({ where: { id: messageId } });
       const replyTo = input.replyTo ? parseUuid(input.replyTo, 'replyTo', actor.requestId) : null;
@@ -320,10 +336,14 @@ export class SocialService {
         throw GrpcAppError.invalidArgument('Message ID unavailable.', actor.requestId);
       }
       if (inserted.count) {
-        await enqueueChatNotification(tx, { messageId, senderId: actor.userId, recipientIds: [peerId] }, actor);
+        await enqueueChatNotification(tx, { preview: saved.body, messageId, senderId: actor.userId, recipientIds: [peerId] }, actor);
       }
-      return { messageId };
+      return { messageId, emitted: inserted.count > 0 };
     });
+    if (result.emitted) {
+      publishChatEvent({ kind: 'direct', action: 'saved', conversationId: key, messageId });
+    }
+    return { messageId: result.messageId };
   }
 
   async updateDirectMessage(input: Input, actor: ActorContext, remove: boolean) {
@@ -333,10 +353,11 @@ export class SocialService {
     if (!remove && (!body || body.length > 2000 || body.includes('\0'))) {
       throw GrpcAppError.invalidArgument('Enter 1–2000 characters.', actor.requestId);
     }
+    const key = pairKey(actor.userId, peerId);
 
-    return this.db.$transaction(async tx => {
+    const emitted = await this.db.$transaction(async tx => {
       await this.assertAcceptedFriend(tx, actor.userId, peerId, actor.requestId);
-      const where = { id: messageId, pairKey: pairKey(actor.userId, peerId), senderId: actor.userId };
+      const where = { id: messageId, pairKey: key, senderId: actor.userId };
       const updated = await tx.directMessage.updateMany({
         where: { ...where, deletedAt: null },
         data: remove ? { deletedAt: new Date(), body: '' } : { body, editedAt: new Date() },
@@ -344,7 +365,11 @@ export class SocialService {
       if (!updated.count && !(remove && await tx.directMessage.findFirst({ where }))) {
         throw GrpcAppError.permissionDenied('Message unavailable.', actor.requestId);
       }
-      return {};
+      return updated.count > 0;
     });
+    if (emitted) {
+      publishChatEvent({ kind: 'direct', action: remove ? 'deleted' : 'updated', conversationId: key, messageId });
+    }
+    return {};
   }
 }

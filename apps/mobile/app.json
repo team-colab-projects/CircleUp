@@ -45,11 +45,13 @@
         "POST_NOTIFICATIONS",
         "CAMERA",
         "RECORD_AUDIO",
-        "MODIFY_AUDIO_SETTINGS"
+        "MODIFY_AUDIO_SETTINGS",
+        "ACCESS_NETWORK_STATE"
       ]
     },
     "plugins": [
       "@livekit/react-native-expo-plugin",
+      ["expo-notifications", { "defaultChannel": "circleup-updates", "icon": "./assets/notification-icon.png" }],
       [
         "expo-image-picker",
         {

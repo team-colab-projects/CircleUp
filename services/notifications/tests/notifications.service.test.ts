@@ -19,7 +19,7 @@ function appErrorCode(error: unknown, code: number): boolean {
   return error instanceof GrpcAppError && error.code === code;
 }
 
-test('call and chat notification templates use generic lock-screen copy', () => {
+test('chat previews show sender and group while older events and calls keep fallback copy', () => {
   const callNotif = renderNotificationTemplate('call.incoming', { callType: 'VIDEO' });
   assert.equal(callNotif.category, 'calls');
   assert.equal(callNotif.title, 'Incoming call');
@@ -28,33 +28,37 @@ test('call and chat notification templates use generic lock-screen copy', () => 
   assert.equal(chat.title, 'New message');
   assert.ok(!chat.body.includes('Private contents'));
 
+  for (const groupName of ['', 'Project team']) {
+    const preview = renderNotificationTemplate('chat.message.saved', { senderName: 'Mithun', groupName, preview: 'Lunch at 1?' });
+    assert.equal(preview.title, groupName ? 'Mithun · Project team' : 'Mithun');
+    assert.equal(preview.body, 'Lunch at 1?');
+  }
+
   const unknown = renderNotificationTemplate('custom.event', { message: 'Hello world' });
   assert.equal(unknown.category, 'general');
   assert.equal(unknown.body, 'Hello world');
 });
 
 test('enqueueNotification stores call routing and deduplicates per-device jobs while respecting preferences', async () => {
-  const deliveries: Array<{ notificationId: string; destinationRef: string }> = [];
+  const deliveries: Array<{ destinationRef: string }> = [];
   const payloads: unknown[] = [];
   let existingRecord: { id: string } | null = null;
   let enabled = true;
   const db = {
-    $transaction: async (run: (tx: unknown) => Promise<unknown>) => run(db),
     notification: {
       findUnique: async () => existingRecord,
-      create: async ({ data }: { data: { payload: unknown } }) => {
+      create: async ({ data }: { data: {
+        payload: unknown;
+        deliveries?: { createMany: { data: typeof deliveries } };
+      } }) => {
         payloads.push(data.payload);
+        deliveries.push(...(data.deliveries?.createMany.data ?? []));
         existingRecord = { id: NOTIF_ID };
         return { id: NOTIF_ID };
       },
     },
     notificationPreference: { findUnique: async () => ({ enabled }) },
     deviceToken: { findMany: async () => [{ id: 'device-1' }, { id: 'device-2' }] },
-    notificationDelivery: {
-      createMany: async ({ data }: { data: typeof deliveries }) => {
-        deliveries.push(...data);
-      },
-    },
   } as unknown as PrismaClient;
 
   const service = new NotificationsService(db);
@@ -147,6 +151,7 @@ test('NotificationEventsRegistrar dispatches domain events into NotificationsSer
     ),
   );
   await consumer.dispatch(createDomainEvent('chat.message.saved', {
+    senderName: 'Mithun', groupName: 'Team', preview: 'Hello',
     groupId: GROUP_ID, messageId: NOTIF_ID, senderId: USER_ID, recipientIds: [USER_ID, OTHER_USER_ID, OTHER_USER_ID],
   }, { requestId: REQUEST_ID }));
 
@@ -156,5 +161,5 @@ test('NotificationEventsRegistrar dispatches domain events into NotificationsSer
     ['user.welcome', 'group.member.joined', 'event.created', 'chat.message.saved'],
   );
   assert.equal(enqueued[3].userId, OTHER_USER_ID);
-  assert.deepEqual(enqueued[3].payload, { groupId: GROUP_ID });
+  assert.deepEqual(enqueued[3].payload, { groupId: GROUP_ID, senderName: 'Mithun', groupName: 'Team', preview: 'Hello' });
 });

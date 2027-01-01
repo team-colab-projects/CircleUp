@@ -348,6 +348,7 @@ export interface UpdateGroupStateResponse {
 export interface ListMessagesRequest {
   groupId: string;
   before: string;
+  after: string;
 }
 
 export interface ListMessagesResponse {
@@ -458,6 +459,7 @@ export interface ListSocialOverviewResponse {
 export interface ListDirectMessagesRequest {
   peerId: string;
   before: string;
+  after: string;
 }
 
 export interface ListDirectMessagesResponse {
@@ -3987,7 +3989,7 @@ export const UpdateGroupStateResponse: MessageFns<UpdateGroupStateResponse> = {
 };
 
 function createBaseListMessagesRequest(): ListMessagesRequest {
-  return { groupId: "", before: "" };
+  return { groupId: "", before: "", after: "" };
 }
 
 export const ListMessagesRequest: MessageFns<ListMessagesRequest> = {
@@ -3997,6 +3999,9 @@ export const ListMessagesRequest: MessageFns<ListMessagesRequest> = {
     }
     if (message.before !== "") {
       writer.uint32(18).string(message.before);
+    }
+    if (message.after !== "") {
+      writer.uint32(26).string(message.after);
     }
     return writer;
   },
@@ -4030,6 +4035,14 @@ export const ListMessagesRequest: MessageFns<ListMessagesRequest> = {
             message.before = reader.string();
             continue;
           }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.after = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -4050,6 +4063,7 @@ export const ListMessagesRequest: MessageFns<ListMessagesRequest> = {
         ? globalThis.String(object.group_id)
         : "",
       before: isSet(object.before) ? globalThis.String(object.before) : "",
+      after: isSet(object.after) ? globalThis.String(object.after) : "",
     };
   },
 
@@ -4061,6 +4075,9 @@ export const ListMessagesRequest: MessageFns<ListMessagesRequest> = {
     if (message.before !== "") {
       obj.before = message.before;
     }
+    if (message.after !== "") {
+      obj.after = message.after;
+    }
     return obj;
   },
 
@@ -4071,6 +4088,7 @@ export const ListMessagesRequest: MessageFns<ListMessagesRequest> = {
     const message = createBaseListMessagesRequest();
     message.groupId = object.groupId ?? "";
     message.before = object.before ?? "";
+    message.after = object.after ?? "";
     return message;
   },
 };
@@ -6007,7 +6025,7 @@ export const ListSocialOverviewResponse: MessageFns<ListSocialOverviewResponse> 
 };
 
 function createBaseListDirectMessagesRequest(): ListDirectMessagesRequest {
-  return { peerId: "", before: "" };
+  return { peerId: "", before: "", after: "" };
 }
 
 export const ListDirectMessagesRequest: MessageFns<ListDirectMessagesRequest> = {
@@ -6017,6 +6035,9 @@ export const ListDirectMessagesRequest: MessageFns<ListDirectMessagesRequest> = 
     }
     if (message.before !== "") {
       writer.uint32(18).string(message.before);
+    }
+    if (message.after !== "") {
+      writer.uint32(26).string(message.after);
     }
     return writer;
   },
@@ -6050,6 +6071,14 @@ export const ListDirectMessagesRequest: MessageFns<ListDirectMessagesRequest> = 
             message.before = reader.string();
             continue;
           }
+          case 3: {
+            if (tag !== 26) {
+              break;
+            }
+
+            message.after = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -6070,6 +6099,7 @@ export const ListDirectMessagesRequest: MessageFns<ListDirectMessagesRequest> = 
         ? globalThis.String(object.peer_id)
         : "",
       before: isSet(object.before) ? globalThis.String(object.before) : "",
+      after: isSet(object.after) ? globalThis.String(object.after) : "",
     };
   },
 
@@ -6081,6 +6111,9 @@ export const ListDirectMessagesRequest: MessageFns<ListDirectMessagesRequest> = 
     if (message.before !== "") {
       obj.before = message.before;
     }
+    if (message.after !== "") {
+      obj.after = message.after;
+    }
     return obj;
   },
 
@@ -6091,6 +6124,7 @@ export const ListDirectMessagesRequest: MessageFns<ListDirectMessagesRequest> = 
     const message = createBaseListDirectMessagesRequest();
     message.peerId = object.peerId ?? "";
     message.before = object.before ?? "";
+    message.after = object.after ?? "";
     return message;
   },
 };

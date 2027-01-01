@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { Photo } from '@circleup/generated/web/media/v1/media_pb';
+import { loadBatchedPhoto } from '@circleup/circles';
 import { mediaClient } from '../auth/grpc';
 import { albumUrl } from '../groups/album-url';
 import styles from './chat-media.module.css';
@@ -110,23 +111,25 @@ export function ChatPhotoAttachment({
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     setFailed(false);
-    const req = peerId
-      ? mediaClient.getDirectPhoto({ peerId, assetId: photoId }, { signal: controller.signal })
-      : mediaClient.getGroupPhoto({ groupId: groupId || '', assetId: photoId }, { signal: controller.signal });
+    const scope = peerId
+      ? { kind: 'direct' as const, id: peerId }
+      : { kind: 'group' as const, id: groupId || '' };
 
-    void req
+    void loadBatchedPhoto({ client: mediaClient, scope, assetId: photoId })
       .then(result => {
-        if (!controller.signal.aborted) {
-          setPhoto(result.photo);
-          setFailed(!result.photo);
+        if (active) {
+          setPhoto(result);
+          setFailed(!result);
         }
       })
       .catch(() => {
-        if (!controller.signal.aborted) setFailed(true);
+        if (active) setFailed(true);
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [groupId, peerId, photoId, revision]);
 
   useEffect(() => {
@@ -154,8 +157,8 @@ export function ChatPhotoAttachment({
     );
   }
 
-  const thumbUrl = albumUrl(photo.thumbnail || photo.url);
-  const fullUrl = albumUrl(photo.url);
+  const thumbUrl = albumUrl(photo.thumbnail || photo.previewUrl || photo.url);
+  const fullUrl = albumUrl(photo.previewUrl || photo.url);
 
   return (
     <div className={styles.inlineMediaWrap}>

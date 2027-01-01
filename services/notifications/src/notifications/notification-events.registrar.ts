@@ -31,7 +31,12 @@ export class NotificationEventsRegistrar implements OnModuleInit {
             channel: 'PUSH',
           },
           systemActor(userId, requestId),
-          { payload: groupId ? { groupId } : { peerId: senderId } },
+          { payload: {
+            ...(groupId ? { groupId } : { peerId: senderId }),
+            ...(payload.senderName && { senderName: payload.senderName }),
+            ...(groupId && payload.groupName && { groupName: payload.groupName }),
+            ...(payload.preview && { preview: payload.preview }),
+          } },
         );
       }
     });

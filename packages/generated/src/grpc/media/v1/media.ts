@@ -101,6 +101,8 @@ export interface Photo {
   isCover: boolean;
   contentType: string;
   canDelete: boolean;
+  previewUrl: string;
+  processingStatus: string;
 }
 
 export interface ListPhotosResponse {
@@ -124,6 +126,24 @@ export interface GetGroupPhotoRequest {
 
 export interface GetGroupPhotoResponse {
   photo?: Photo | undefined;
+}
+
+export interface BatchGetDirectPhotosRequest {
+  peerId: string;
+  assetIds: string[];
+}
+
+export interface BatchGetDirectPhotosResponse {
+  photos: Photo[];
+}
+
+export interface BatchGetGroupPhotosRequest {
+  groupId: string;
+  assetIds: string[];
+}
+
+export interface BatchGetGroupPhotosResponse {
+  photos: Photo[];
 }
 
 function createBaseCreateUploadRequest(): CreateUploadRequest {
@@ -1401,7 +1421,17 @@ export const ListPhotosRequest: MessageFns<ListPhotosRequest> = {
 };
 
 function createBasePhoto(): Photo {
-  return { assetId: "", url: "", thumbnail: "", albumId: "", isCover: false, contentType: "", canDelete: false };
+  return {
+    assetId: "",
+    url: "",
+    thumbnail: "",
+    albumId: "",
+    isCover: false,
+    contentType: "",
+    canDelete: false,
+    previewUrl: "",
+    processingStatus: "",
+  };
 }
 
 export const Photo: MessageFns<Photo> = {
@@ -1426,6 +1456,12 @@ export const Photo: MessageFns<Photo> = {
     }
     if (message.canDelete !== false) {
       writer.uint32(56).bool(message.canDelete);
+    }
+    if (message.previewUrl !== "") {
+      writer.uint32(66).string(message.previewUrl);
+    }
+    if (message.processingStatus !== "") {
+      writer.uint32(74).string(message.processingStatus);
     }
     return writer;
   },
@@ -1499,6 +1535,22 @@ export const Photo: MessageFns<Photo> = {
             message.canDelete = reader.bool();
             continue;
           }
+          case 8: {
+            if (tag !== 66) {
+              break;
+            }
+
+            message.previewUrl = reader.string();
+            continue;
+          }
+          case 9: {
+            if (tag !== 74) {
+              break;
+            }
+
+            message.processingStatus = reader.string();
+            continue;
+          }
         }
         if ((tag & 7) === 4 || tag === 0) {
           break;
@@ -1540,6 +1592,16 @@ export const Photo: MessageFns<Photo> = {
         : isSet(object.can_delete)
         ? globalThis.Boolean(object.can_delete)
         : false,
+      previewUrl: isSet(object.previewUrl)
+        ? globalThis.String(object.previewUrl)
+        : isSet(object.preview_url)
+        ? globalThis.String(object.preview_url)
+        : "",
+      processingStatus: isSet(object.processingStatus)
+        ? globalThis.String(object.processingStatus)
+        : isSet(object.processing_status)
+        ? globalThis.String(object.processing_status)
+        : "",
     };
   },
 
@@ -1566,6 +1628,12 @@ export const Photo: MessageFns<Photo> = {
     if (message.canDelete !== false) {
       obj.canDelete = message.canDelete;
     }
+    if (message.previewUrl !== "") {
+      obj.previewUrl = message.previewUrl;
+    }
+    if (message.processingStatus !== "") {
+      obj.processingStatus = message.processingStatus;
+    }
     return obj;
   },
 
@@ -1581,6 +1649,8 @@ export const Photo: MessageFns<Photo> = {
     message.isCover = object.isCover ?? false;
     message.contentType = object.contentType ?? "";
     message.canDelete = object.canDelete ?? false;
+    message.previewUrl = object.previewUrl ?? "";
+    message.processingStatus = object.processingStatus ?? "";
     return message;
   },
 };
@@ -1990,6 +2060,326 @@ export const GetGroupPhotoResponse: MessageFns<GetGroupPhotoResponse> = {
   },
 };
 
+function createBaseBatchGetDirectPhotosRequest(): BatchGetDirectPhotosRequest {
+  return { peerId: "", assetIds: [] };
+}
+
+export const BatchGetDirectPhotosRequest: MessageFns<BatchGetDirectPhotosRequest> = {
+  encode(message: BatchGetDirectPhotosRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.peerId !== "") {
+      writer.uint32(10).string(message.peerId);
+    }
+    for (const v of message.assetIds) {
+      writer.uint32(18).string(v!);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): BatchGetDirectPhotosRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseBatchGetDirectPhotosRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.peerId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.assetIds.push(reader.string());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): BatchGetDirectPhotosRequest {
+    return {
+      peerId: isSet(object.peerId)
+        ? globalThis.String(object.peerId)
+        : isSet(object.peer_id)
+        ? globalThis.String(object.peer_id)
+        : "",
+      assetIds: globalThis.Array.isArray(object?.assetIds)
+        ? object.assetIds.map((e: any) => globalThis.String(e))
+        : globalThis.Array.isArray(object?.asset_ids)
+        ? object.asset_ids.map((e: any) => globalThis.String(e))
+        : [],
+    };
+  },
+
+  toJSON(message: BatchGetDirectPhotosRequest): unknown {
+    const obj: any = {};
+    if (message.peerId !== "") {
+      obj.peerId = message.peerId;
+    }
+    if (message.assetIds?.length) {
+      obj.assetIds = message.assetIds;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<BatchGetDirectPhotosRequest>, I>>(base?: I): BatchGetDirectPhotosRequest {
+    return BatchGetDirectPhotosRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<BatchGetDirectPhotosRequest>, I>>(object: I): BatchGetDirectPhotosRequest {
+    const message = createBaseBatchGetDirectPhotosRequest();
+    message.peerId = object.peerId ?? "";
+    message.assetIds = object.assetIds?.map((e) => e) || [];
+    return message;
+  },
+};
+
+function createBaseBatchGetDirectPhotosResponse(): BatchGetDirectPhotosResponse {
+  return { photos: [] };
+}
+
+export const BatchGetDirectPhotosResponse: MessageFns<BatchGetDirectPhotosResponse> = {
+  encode(message: BatchGetDirectPhotosResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.photos) {
+      Photo.encode(v!, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): BatchGetDirectPhotosResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseBatchGetDirectPhotosResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.photos.push(Photo.decode(reader, reader.uint32()));
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): BatchGetDirectPhotosResponse {
+    return { photos: globalThis.Array.isArray(object?.photos) ? object.photos.map((e: any) => Photo.fromJSON(e)) : [] };
+  },
+
+  toJSON(message: BatchGetDirectPhotosResponse): unknown {
+    const obj: any = {};
+    if (message.photos?.length) {
+      obj.photos = message.photos.map((e) => Photo.toJSON(e));
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<BatchGetDirectPhotosResponse>, I>>(base?: I): BatchGetDirectPhotosResponse {
+    return BatchGetDirectPhotosResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<BatchGetDirectPhotosResponse>, I>>(object: I): BatchGetDirectPhotosResponse {
+    const message = createBaseBatchGetDirectPhotosResponse();
+    message.photos = object.photos?.map((e) => Photo.fromPartial(e)) || [];
+    return message;
+  },
+};
+
+function createBaseBatchGetGroupPhotosRequest(): BatchGetGroupPhotosRequest {
+  return { groupId: "", assetIds: [] };
+}
+
+export const BatchGetGroupPhotosRequest: MessageFns<BatchGetGroupPhotosRequest> = {
+  encode(message: BatchGetGroupPhotosRequest, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    if (message.groupId !== "") {
+      writer.uint32(10).string(message.groupId);
+    }
+    for (const v of message.assetIds) {
+      writer.uint32(18).string(v!);
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): BatchGetGroupPhotosRequest {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseBatchGetGroupPhotosRequest();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.groupId = reader.string();
+            continue;
+          }
+          case 2: {
+            if (tag !== 18) {
+              break;
+            }
+
+            message.assetIds.push(reader.string());
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): BatchGetGroupPhotosRequest {
+    return {
+      groupId: isSet(object.groupId)
+        ? globalThis.String(object.groupId)
+        : isSet(object.group_id)
+        ? globalThis.String(object.group_id)
+        : "",
+      assetIds: globalThis.Array.isArray(object?.assetIds)
+        ? object.assetIds.map((e: any) => globalThis.String(e))
+        : globalThis.Array.isArray(object?.asset_ids)
+        ? object.asset_ids.map((e: any) => globalThis.String(e))
+        : [],
+    };
+  },
+
+  toJSON(message: BatchGetGroupPhotosRequest): unknown {
+    const obj: any = {};
+    if (message.groupId !== "") {
+      obj.groupId = message.groupId;
+    }
+    if (message.assetIds?.length) {
+      obj.assetIds = message.assetIds;
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<BatchGetGroupPhotosRequest>, I>>(base?: I): BatchGetGroupPhotosRequest {
+    return BatchGetGroupPhotosRequest.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<BatchGetGroupPhotosRequest>, I>>(object: I): BatchGetGroupPhotosRequest {
+    const message = createBaseBatchGetGroupPhotosRequest();
+    message.groupId = object.groupId ?? "";
+    message.assetIds = object.assetIds?.map((e) => e) || [];
+    return message;
+  },
+};
+
+function createBaseBatchGetGroupPhotosResponse(): BatchGetGroupPhotosResponse {
+  return { photos: [] };
+}
+
+export const BatchGetGroupPhotosResponse: MessageFns<BatchGetGroupPhotosResponse> = {
+  encode(message: BatchGetGroupPhotosResponse, writer: BinaryWriter = new BinaryWriter()): BinaryWriter {
+    for (const v of message.photos) {
+      Photo.encode(v!, writer.uint32(10).fork()).join();
+    }
+    return writer;
+  },
+
+  decode(input: BinaryReader | Uint8Array, length?: number): BatchGetGroupPhotosResponse {
+    const reader = input instanceof BinaryReader ? input : new BinaryReader(input);
+    const previousRecursionDepth = (reader as any).__tsProtoDecodeDepth ?? 0;
+    if (previousRecursionDepth >= 100) {
+      throw new globalThis.Error("protobuf decode recursion limit exceeded");
+    }
+    (reader as any).__tsProtoDecodeDepth = previousRecursionDepth + 1;
+    try {
+      const end = length === undefined ? reader.len : reader.pos + length;
+      const message = createBaseBatchGetGroupPhotosResponse();
+      while (reader.pos < end) {
+        const tag = reader.uint32();
+        switch (tag >>> 3) {
+          case 1: {
+            if (tag !== 10) {
+              break;
+            }
+
+            message.photos.push(Photo.decode(reader, reader.uint32()));
+            continue;
+          }
+        }
+        if ((tag & 7) === 4 || tag === 0) {
+          break;
+        }
+        reader.skip(tag & 7);
+      }
+      return message;
+    } finally {
+      (reader as any).__tsProtoDecodeDepth = previousRecursionDepth;
+    }
+  },
+
+  fromJSON(object: any): BatchGetGroupPhotosResponse {
+    return { photos: globalThis.Array.isArray(object?.photos) ? object.photos.map((e: any) => Photo.fromJSON(e)) : [] };
+  },
+
+  toJSON(message: BatchGetGroupPhotosResponse): unknown {
+    const obj: any = {};
+    if (message.photos?.length) {
+      obj.photos = message.photos.map((e) => Photo.toJSON(e));
+    }
+    return obj;
+  },
+
+  create<I extends Exact<DeepPartial<BatchGetGroupPhotosResponse>, I>>(base?: I): BatchGetGroupPhotosResponse {
+    return BatchGetGroupPhotosResponse.fromPartial(base ?? ({} as any));
+  },
+  fromPartial<I extends Exact<DeepPartial<BatchGetGroupPhotosResponse>, I>>(object: I): BatchGetGroupPhotosResponse {
+    const message = createBaseBatchGetGroupPhotosResponse();
+    message.photos = object.photos?.map((e) => Photo.fromPartial(e)) || [];
+    return message;
+  },
+};
+
 export type MediaServiceService = typeof MediaServiceService;
 export const MediaServiceService = {
   createAlbum: {
@@ -2079,6 +2469,28 @@ export const MediaServiceService = {
       Buffer.from(GetGroupPhotoResponse.encode(value).finish()),
     responseDeserialize: (value: Buffer): GetGroupPhotoResponse => GetGroupPhotoResponse.decode(value),
   },
+  batchGetDirectPhotos: {
+    path: "/media.v1.MediaService/BatchGetDirectPhotos" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: BatchGetDirectPhotosRequest): Buffer =>
+      Buffer.from(BatchGetDirectPhotosRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): BatchGetDirectPhotosRequest => BatchGetDirectPhotosRequest.decode(value),
+    responseSerialize: (value: BatchGetDirectPhotosResponse): Buffer =>
+      Buffer.from(BatchGetDirectPhotosResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): BatchGetDirectPhotosResponse => BatchGetDirectPhotosResponse.decode(value),
+  },
+  batchGetGroupPhotos: {
+    path: "/media.v1.MediaService/BatchGetGroupPhotos" as const,
+    requestStream: false as const,
+    responseStream: false as const,
+    requestSerialize: (value: BatchGetGroupPhotosRequest): Buffer =>
+      Buffer.from(BatchGetGroupPhotosRequest.encode(value).finish()),
+    requestDeserialize: (value: Buffer): BatchGetGroupPhotosRequest => BatchGetGroupPhotosRequest.decode(value),
+    responseSerialize: (value: BatchGetGroupPhotosResponse): Buffer =>
+      Buffer.from(BatchGetGroupPhotosResponse.encode(value).finish()),
+    responseDeserialize: (value: Buffer): BatchGetGroupPhotosResponse => BatchGetGroupPhotosResponse.decode(value),
+  },
 } as const;
 
 export interface MediaServiceServer extends UntypedServiceImplementation {
@@ -2091,6 +2503,8 @@ export interface MediaServiceServer extends UntypedServiceImplementation {
   completeUpload: handleUnaryCall<CompleteUploadRequest, CompleteUploadResponse>;
   getDirectPhoto: handleUnaryCall<GetDirectPhotoRequest, GetDirectPhotoResponse>;
   getGroupPhoto: handleUnaryCall<GetGroupPhotoRequest, GetGroupPhotoResponse>;
+  batchGetDirectPhotos: handleUnaryCall<BatchGetDirectPhotosRequest, BatchGetDirectPhotosResponse>;
+  batchGetGroupPhotos: handleUnaryCall<BatchGetGroupPhotosRequest, BatchGetGroupPhotosResponse>;
 }
 
 export interface MediaServiceClient extends Client {
@@ -2228,6 +2642,36 @@ export interface MediaServiceClient extends Client {
     metadata: Metadata,
     options: Partial<CallOptions>,
     callback: (error: ServiceError | null, response: GetGroupPhotoResponse) => void,
+  ): ClientUnaryCall;
+  batchGetDirectPhotos(
+    request: BatchGetDirectPhotosRequest,
+    callback: (error: ServiceError | null, response: BatchGetDirectPhotosResponse) => void,
+  ): ClientUnaryCall;
+  batchGetDirectPhotos(
+    request: BatchGetDirectPhotosRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: BatchGetDirectPhotosResponse) => void,
+  ): ClientUnaryCall;
+  batchGetDirectPhotos(
+    request: BatchGetDirectPhotosRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: BatchGetDirectPhotosResponse) => void,
+  ): ClientUnaryCall;
+  batchGetGroupPhotos(
+    request: BatchGetGroupPhotosRequest,
+    callback: (error: ServiceError | null, response: BatchGetGroupPhotosResponse) => void,
+  ): ClientUnaryCall;
+  batchGetGroupPhotos(
+    request: BatchGetGroupPhotosRequest,
+    metadata: Metadata,
+    callback: (error: ServiceError | null, response: BatchGetGroupPhotosResponse) => void,
+  ): ClientUnaryCall;
+  batchGetGroupPhotos(
+    request: BatchGetGroupPhotosRequest,
+    metadata: Metadata,
+    options: Partial<CallOptions>,
+    callback: (error: ServiceError | null, response: BatchGetGroupPhotosResponse) => void,
   ): ClientUnaryCall;
 }
 

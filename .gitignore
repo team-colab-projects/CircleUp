@@ -11,3 +11,7 @@ services/*/generated/prisma/
 .venv/
 /apps/mobile/google-services.json
 /apps/mobile/GoogleService-Info.plist
+
+# Local Firebase Admin credentials
+/services/notifications/secrets/
+*-firebase-adminsdk-*.json

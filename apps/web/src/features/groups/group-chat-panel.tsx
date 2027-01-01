@@ -7,7 +7,7 @@ import {
   previewMessageBody,
   useChat,
 } from '@circleup/circles';
-import { transport } from '../auth/grpc';
+import { gatewayBaseUrl, transport } from '../auth/grpc';
 import {
   ALLOWED_CHAT_IMAGE_TYPES,
   ChatPhotoAttachment,
@@ -47,7 +47,7 @@ function Conversation({
   groupName: string;
   onPressProfile?: (target: { userId: string; displayName: string; isMe: boolean }) => void;
 }) {
-  const chat = useChat(transport, groupId, randomUuid);
+  const chat = useChat(transport, groupId, randomUuid, undefined, { baseUrl: gatewayBaseUrl });
   const log = useRef<HTMLDivElement>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);

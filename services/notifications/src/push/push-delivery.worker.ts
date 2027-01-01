@@ -2,7 +2,8 @@ import { Inject, Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nest
 import { isUuid } from '@circleup/common';
 import { PrismaClient } from '../../generated/prisma';
 import { renderNotificationTemplate } from '../notifications/notification-templates';
-import { FCM_TRANSPORT, type FcmSendResult, type FcmTransportPort } from './fcm-transport';
+import { PUSH_TRANSPORT, type PushSendResult, type PushTransport } from './browser-push.transport';
+import { FCM_TRANSPORT, type FcmHttpV1Transport } from './fcm-transport';
 
 const maxAttempts = 5;
 
@@ -14,7 +15,8 @@ export class PushDeliveryWorker implements OnModuleInit, OnModuleDestroy {
 
   constructor(
     @Inject(PrismaClient) private readonly db: PrismaClient,
-    @Inject(FCM_TRANSPORT) private readonly transport: FcmTransportPort,
+    @Inject(PUSH_TRANSPORT) private readonly transport: PushTransport,
+    @Inject(FCM_TRANSPORT) private readonly android: Pick<FcmHttpV1Transport, 'send'> | null = null,
   ) {}
 
   onModuleInit() {
@@ -27,10 +29,16 @@ export class PushDeliveryWorker implements OnModuleInit, OnModuleDestroy {
 
   async onModuleDestroy() {
     clearInterval(this.timer);
+    this.timer = undefined;
     await this.running;
   }
 
   private async drain() {
+    const due = await this.db.notificationDelivery.findFirst({
+      where: { channel: 'PUSH', status: 'PENDING', nextAttemptAt: { lte: new Date() } },
+      select: { id: true },
+    });
+    if (!due || !this.timer) return;
     const results = await Promise.allSettled(Array.from({ length: 4 }, async () => {
       for (let index = 0; index < 10; index++) {
         if (!this.timer || !await this.deliverNext()) break;
@@ -60,9 +68,13 @@ export class PushDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         where: { userId_channel_category: { userId: notification.userId, channel: 'PUSH', category } },
       });
       // Lock the registration during delivery so account switching/revocation cannot race the ownership check.
-      const [device] = isUuid(delivery.destinationRef) ? await tx.$queryRaw<{ token: string; platform: string }[]>`
-        SELECT token, platform FROM "DeviceToken"
+      const [device] = isUuid(delivery.destinationRef) ? await tx.$queryRaw<{
+        platform: 'WEB' | 'ANDROID'; token: string; webPushPublicKey: string; webPushAuthSecret: string;
+      }[]>`
+        SELECT platform, token, "webPushPublicKey", "webPushAuthSecret" FROM "DeviceToken"
         WHERE id = ${delivery.destinationRef}::uuid AND "userId" = ${notification.userId}::uuid AND "revokedAt" IS NULL
+          AND (platform = 'ANDROID' OR
+            (platform = 'WEB' AND "webPushPublicKey" IS NOT NULL AND "webPushAuthSecret" IS NOT NULL))
         FOR UPDATE
       ` : [];
       const now = Date.now();
@@ -81,8 +93,17 @@ export class PushDeliveryWorker implements OnModuleInit, OnModuleDestroy {
         if (isUuid(value)) data[key] = value;
       }
       if (expiresAt !== undefined) data.expiresAt = String(expiresAt);
-      const result = await this.transport.send({ ...device, title, body, data, expiresAt })
-        .catch((): FcmSendResult => ({ ok: false, errorCode: 'UNAVAILABLE' }));
+      const send = async (): Promise<PushSendResult> => {
+        if (device.platform === 'ANDROID') {
+          if (!this.android) return { ok: false, errorCode: 'UNAVAILABLE' };
+          return this.android.send({ token: device.token, title, body, data, expiresAt });
+        }
+        return this.transport.send({
+          subscription: { endpoint: device.token, keys: { p256dh: device.webPushPublicKey, auth: device.webPushAuthSecret } },
+          title, body, data, expiresAt,
+        });
+      };
+      const result = await send().catch((): PushSendResult => ({ ok: false, errorCode: 'UNAVAILABLE' }));
       const attempts = delivery.attempts + 1;
       const delay = Math.max(2000 * 2 ** (attempts - 1), result.retryAfterMs ?? 0) + Math.random() * 1000;
       const retryAt = Date.now() + delay;

@@ -1,3 +1,5 @@
+import { Image as ExpoImage } from 'expo-image';
+import { clearCircleCache } from '@circleup/circles';
 import Feather from '@expo/vector-icons/Feather';
 import { useEffect, useRef, useState } from 'react';
 import {
@@ -16,10 +18,10 @@ import { RecoveryScreen, readRecoveryLink, type RecoveryMode } from './recovery-
 import { SignupScreen } from './signup-screen';
 import { restoreSession, saveSession, revokeSession } from './session';
 import { loginClient } from './grpc';
+import { revokeMobilePush } from '../notifications/mobile-push';
 import { WorkspaceHub } from '../workspace-hub';
 import { mobileColors } from '../mobile-styles';
 import { BrandMark, KeyboardSafeContainer } from '../../components/discord-ui';
-import { revokeMobilePush } from '../notifications/mobile-push';
 
 export function LoginScreen() {
   const [signup, setSignup] = useState(false);
@@ -107,9 +109,10 @@ export function LoginScreen() {
     setPending(true);
     setError('');
     try {
-      const session = await restoreSession();
-      if (session) await revokeMobilePush(session.accessToken);
+      if (accessToken) await revokeMobilePush(accessToken);
       await revokeSession();
+      await clearCircleCache();
+      await Promise.all([ExpoImage.clearDiskCache(), ExpoImage.clearMemoryCache()]);
       setAccessToken(undefined);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to sign out. Try again.');

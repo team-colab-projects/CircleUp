@@ -6,7 +6,7 @@ import { Channel, type NotificationPreference } from '@circleup/generated/web/no
 import { notificationsClient } from '../auth/grpc';
 import styles from './account-panel.module.css';
 import formStyles from '../auth/signup-form.module.css';
-import { enableWebPush } from '../notifications/web-push';
+import { enableWebPush, isWebPushEnabled } from '../notifications/web-push';
 
 const categories = ['safety', 'location', 'calls', 'messages', 'events', 'expenses', 'media', 'groups', 'system'];
 const channels = [[Channel.PUSH, 'Push'], [Channel.EMAIL, 'Email'], [Channel.SMS, 'SMS']] as const;
@@ -16,15 +16,30 @@ export function NotificationPreferences({ userId }: { userId: string }) {
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const [pushMessage, setPushMessage] = useState('');
+  const [enabled, setEnabled] = useState(false);
+  useEffect(() => {
+    let revision = 0;
+    const refresh = () => {
+      const current = ++revision;
+      void isWebPushEnabled(userId).catch(() => false).then(value => {
+        if (revision === current) setEnabled(value);
+      });
+    };
+    refresh();
+    const events = ['focus', 'storage', 'circleup-push-change'];
+    events.forEach(event => window.addEventListener(event, refresh));
+    return () => {
+      revision++;
+      events.forEach(event => window.removeEventListener(event, refresh));
+    };
+  }, [userId]);
 
   async function enablePush() {
     setPending(true);
     setError('');
-    setPushMessage('');
     try {
       await enableWebPush(userId);
-      setPushMessage('Notifications are enabled on this browser.');
+      setEnabled(true);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : 'Unable to enable notifications.');
     } finally {
@@ -53,10 +68,9 @@ export function NotificationPreferences({ userId }: { userId: string }) {
   return <section className={`${styles.card} ${styles.preferences}`} aria-labelledby="notification-heading">
     <h2 id="notification-heading" className={styles.sectionHeading}>Notifications</h2>
     <p>Choose how you receive updates.</p>
-    <button type="button" className={formStyles.button} disabled={pending} onClick={() => void enablePush()}>
-      Enable notifications
+    <button type="button" className={formStyles.button} disabled={pending || enabled} onClick={() => void enablePush()}>
+      {enabled ? 'Notifications enabled' : 'Enable notifications'}
     </button>
-    {pushMessage && <p role="status">{pushMessage}</p>}
     {error && <p role="alert" className={formStyles.error}>{error}</p>}
     {!preferences ? (error ? <button className={formStyles.button} onClick={() => setAttempt(value => value + 1)}>Try again</button> : <p role="status">Loading preferences…</p>) : <table className={styles.preferenceTable}>
       <thead><tr><th scope="col">Category</th>{channels.map(([channel, label]) => <th key={channel} scope="col">{label}</th>)}</tr></thead>

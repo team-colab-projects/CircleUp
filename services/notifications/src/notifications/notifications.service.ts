@@ -123,32 +123,41 @@ export class NotificationsService implements OnModuleDestroy {
       payload = { callId, conversationId, expiresAt: Math.min(expiresAt, now + 30) };
     }
     const { category } = renderNotificationTemplate(templateKey, payload);
+    const existing = await this.db.notification.findUnique({ where: { deduplicationKey }, select: { id: true } });
+    if (existing) return { notificationId: existing.id };
+
+    let devices: { id: string }[] = [];
+    if (channel === 'PUSH') {
+      const preference = await this.db.notificationPreference.findUnique({
+        where: { userId_channel_category: { userId, channel, category } },
+      });
+      if (preference?.enabled !== false) {
+        devices = await this.db.deviceToken.findMany({
+          where: { userId, revokedAt: null, OR: [
+            { platform: 'WEB', webPushPublicKey: { not: null }, webPushAuthSecret: { not: null } },
+            { platform: 'ANDROID' },
+          ] }, select: { id: true },
+        });
+      }
+    }
 
     try {
-      return await this.db.$transaction(async tx => {
-        const existing = await tx.notification.findUnique({ where: { deduplicationKey }, select: { id: true } });
-        if (existing) return { notificationId: existing.id };
-        const notification = await tx.notification.create({
-          data: { userId, templateKey, payload: payload as Prisma.InputJsonValue, deduplicationKey },
-          select: { id: true },
-        });
-        if (channel === 'PUSH') {
-          const preference = await tx.notificationPreference.findUnique({
-            where: { userId_channel_category: { userId, channel, category } },
-          });
-          if (preference?.enabled !== false) {
-            const devices = await tx.deviceToken.findMany({
-              where: { userId, revokedAt: null }, select: { id: true },
-            });
-            await tx.notificationDelivery.createMany({
-              data: devices.map(device => ({
-                notificationId: notification.id, channel, destinationRef: device.id, nextAttemptAt: new Date(),
-              })),
-            });
-          }
-        }
-        return { notificationId: notification.id };
+      // A nested write commits the inbox entry and its jobs together without an interactive transaction.
+      // The delivery worker rechecks token ownership and preferences before sending.
+      const nextAttemptAt = new Date();
+      const deliveries = devices.map(device => ({
+        channel: 'PUSH' as const,
+        destinationRef: device.id,
+        nextAttemptAt,
+      }));
+      const notification = await this.db.notification.create({
+        data: {
+          userId, templateKey, payload: payload as Prisma.InputJsonValue, deduplicationKey,
+          ...(deliveries.length ? { deliveries: { createMany: { data: deliveries } } } : {}),
+        },
+        select: { id: true },
       });
+      return { notificationId: notification.id };
     } catch (error) {
       if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === 'P2002') {
         const duplicate = await this.db.notification.findUnique({
@@ -159,7 +168,6 @@ export class NotificationsService implements OnModuleDestroy {
       }
       throw error;
     }
-
   }
 
   async listNotifications(input: Record<string, unknown>, actor: ActorContext) {

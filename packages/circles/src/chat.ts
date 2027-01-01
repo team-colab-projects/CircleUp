@@ -1,5 +1,6 @@
 ﻿import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Code, ConnectError, createClient, type Transport } from '@connectrpc/connect';
+import { useConversation, type ChatRealtimeConfig } from './conversation';
 import { GroupsService, type ChatEntry } from '@circleup/generated/web/groups/v1/groups_pb';
 
 export function retainUnchangedMessages(previous: ChatEntry[], incoming: ChatEntry[]): ChatEntry[] {
@@ -22,69 +23,34 @@ export function retainUnchangedMessages(previous: ChatEntry[], incoming: ChatEnt
   return unchanged ? previous : incoming;
 }
 
-export function useChat(transport: Transport, groupId: string, uuid: () => string, token?: string) {
+export function useChat(
+  transport: Transport,
+  groupId: string,
+  uuid: () => string,
+  token?: string,
+  realtime?: ChatRealtimeConfig,
+) {
   const client = useMemo(() => createClient(GroupsService, transport), [transport]);
   const options = useMemo(() => ({
     headers: token ? { Authorization: 'Bearer ' + token } : undefined, timeoutMs: 10000,
   }), [token]);
-  const [messages, setMessages] = useState<ChatEntry[]>([]);
-  const [more, setMore] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [denied, setDenied] = useState(false);
-  const [problem, setProblem] = useState('');
+  const fetchPage = useCallback(
+    (before: string, signal?: AbortSignal, after?: string) =>
+      client.listMessages({ groupId, before, after: after ?? '' }, { ...options, signal }),
+    [client, groupId, options],
+  );
+  const { messages, loading, more, denied, problem, load, loadOlder, patch } = useConversation(
+    'group',
+    groupId,
+    fetchPage,
+    realtime ?? (token ? { token } : undefined),
+  );
   const [error, setError] = useState('');
   const [draft, setDraft] = useState('');
   const [target, setTarget] = useState<{ kind: 'reply' | 'edit'; message: ChatEntry }>();
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
   const retry = useRef<{ id: string; body: string; replyTo?: string; photoId?: string } | undefined>(undefined);
-  const [pages, setPages] = useState(1);
-  const [revision, setRevision] = useState(0);
-  const refresh = useCallback(() => setRevision(n => n + 1), []);
-
-  useEffect(() => {
-    if (!groupId) return;
-    const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
-    async function sync() {
-      try {
-        let before = '';
-        let hasMore = false;
-        let rows: ChatEntry[] = [];
-        for (let i = 0; i < pages; i++) {
-          const page = await client.listMessages({ groupId, before }, { ...options, signal: controller.signal });
-          rows = [...page.messages, ...rows];
-          hasMore = page.more;
-          if (!hasMore || !page.messages[0]) break;
-          before = page.messages[0].messageId;
-        }
-        if (controller.signal.aborted) return;
-        setDenied(false);
-        setMessages(previous => retainUnchangedMessages(previous, rows));
-        setMore(hasMore);
-        setProblem('');
-      } catch (e) {
-        if (controller.signal.aborted) return;
-        const code = ConnectError.from(e).code;
-        if (code === Code.PermissionDenied || code === Code.Unauthenticated) {
-          setDenied(true);
-          setTarget(undefined);
-          setDraft('');
-          retry.current = undefined;
-          setMessages([]);
-          setMore(false);
-          setProblem('Chat access unavailable.');
-          return;
-        }
-        setProblem('Could not refresh chat. Reconnecting…');
-      } finally {
-        if (!controller.signal.aborted) setLoading(false);
-      }
-      if (!controller.signal.aborted) timer = setTimeout(sync, 3000);
-    }
-    void sync();
-    return () => { controller.abort(); clearTimeout(timer); };
-  }, [groupId, client, options, pages, revision]);
 
   function cancel() {
     setTarget(undefined);
@@ -104,19 +70,22 @@ export function useChat(transport: Transport, groupId: string, uuid: () => strin
       const body = nextBody;
       if (remove) {
         await client.deleteMessage({ groupId, messageId: remove.messageId }, options);
+        patch(rows => rows.filter(row => row.messageId !== remove.messageId));
         if (target?.message.messageId === remove.messageId) cancel();
       } else if (target?.kind === 'edit') {
         await client.editMessage({ groupId, messageId: target.message.messageId, body }, options);
+        patch(rows => rows.map(row => row.messageId === target.message.messageId ? { ...row, body, edited: true } : row));
         cancel();
       } else {
         const replyTo = target?.message.messageId;
         if (!retry.current || retry.current.body !== body || retry.current.replyTo !== replyTo || retry.current.photoId !== photoId) {
           retry.current = { id: uuid(), body, replyTo, photoId };
         }
-        await client.sendMessage({ groupId, messageId: retry.current.id, body, replyTo, photoId }, options);
+        const sent = await client.sendMessage({ groupId, messageId: retry.current.id, body, replyTo, photoId }, options);
+        patch(rows => rows.some(row => row.messageId === sent.messageId) ? rows : [...rows, { $typeName: "groups.v1.ChatEntry", messageId: sent.messageId, author: "You", authorId: "", body, createdAt: new Date().toISOString(), edited: false, mine: true, canDelete: true, replyTo: replyTo ?? "", quote: target?.message.body.slice(0, 120) ?? "", photoId }]);
         cancel();
       }
-      refresh();
+      void load();
       return true;
     } catch (e) {
       setError(ConnectError.from(e).rawMessage || 'Message action failed. Try again.');
@@ -129,7 +98,7 @@ export function useChat(transport: Transport, groupId: string, uuid: () => strin
 
   return {
     messages, loading, more, problem, error, draft, setDraft, busy: busy || denied, target, cancel, submit,
-    loadOlder: () => { setLoading(true); setPages(n => n + 1); },
+    loadOlder,
     start(kind: 'reply' | 'edit', message: ChatEntry) {
       setTarget({ kind, message });
       setError('');
